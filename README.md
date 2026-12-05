@@ -8,6 +8,12 @@
 
 当前版本：**v1.8.1**
 
+## ⬇️ 直接下载（免编译）
+
+打包好的 App 在 [GitHub Releases](https://github.com/davidchen312/tuanzi-desk-pet/releases/latest) 下载，双击 dmg 拖进 Applications 即可。
+
+> 发布的 dmg 为 Apple Silicon（M 系列）版本 + 临时签名；首次打开如提示「无法验证开发者」，右键 → 打开即可。Intel Mac 请用下方源码运行或云端构建。
+
 ## ✨ 功能特性
 
 - **桌面宠物**：PIL 逐帧合成画面 + PyQt6 透明无边框窗口，支持 Retina 与多显示器，透明区域点击穿透

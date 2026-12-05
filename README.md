@@ -14,6 +14,12 @@
 
 > 发布的 dmg 为 Apple Silicon（M 系列）版本 + 临时签名；首次打开如提示「无法验证开发者」，右键 → 打开即可。Intel Mac 请用下方源码运行或云端构建。
 
+## 🪟 Windows 版
+
+Windows 版（`pet.py` + MSIX/MSI 安装包 + 证书安装说明）在另一个仓库：
+**[davidchen312/tuanzi-desktop-pet](https://github.com/davidchen312/tuanzi-desktop-pet)**
+——支持 Windows 10/11 x64，提供 MSIX 一键安装、MSI 与绿色版三种方式。
+
 ## ✨ 功能特性
 
 - **桌面宠物**：PIL 逐帧合成画面 + PyQt6 透明无边框窗口，支持 Retina 与多显示器，透明区域点击穿透

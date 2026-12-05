@@ -24,7 +24,7 @@ set -euo pipefail
 
 APP_NAME="团子桌宠"
 BUNDLE_ID="com.deskcat.pet"
-APP_VERSION="1.7.9"
+APP_VERSION="1.8.1"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -65,8 +65,8 @@ fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
 python -m pip install -q --upgrade pip
-python -m pip install -q pillow PyQt6 paho-mqtt pyinstaller
-ok "Pillow / PyQt6 / paho-mqtt / PyInstaller 就绪"
+python -m pip install -q pillow PyQt6 paho-mqtt certifi pyinstaller
+ok "Pillow / PyQt6 / paho-mqtt / certifi / PyInstaller 就绪"
 
 # -------------------------------------------------------------
 info "3/6 生成 .icns 图标"

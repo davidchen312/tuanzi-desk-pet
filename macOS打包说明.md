@@ -88,7 +88,7 @@ bash build_mac.sh
 ## 在 Mac 上直接跑源码（不打包）
 
 ```bash
-pip3 install pillow PyQt6 paho-mqtt
+pip3 install pillow PyQt6 paho-mqtt certifi
 python3 pet_mac.py            # 启动
 python3 pet_mac.py --reset    # 饱食度回满
 python3 pet_mac.py --quiet    # 本次静音

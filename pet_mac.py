@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.8.2
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.9.2
 =============================================================
-  玩法（v1.8.2 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
+  玩法（v1.9.2 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
      打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
      社交 / 联网搜索 / 心理辅导升级，一句话：两条分支合体啦）
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
@@ -22,7 +22,7 @@
     · 每日签到领小鱼干，可以把小鱼干当零食喂给团子
     · 专注番茄钟：15/25/45 分钟，专注时不叫饿，完成后奖励小鱼干
     · 喝水提醒：白天间隔一段时间提醒喝水，也可以自己记一杯
-    · 换皮肤 / 改名：四十五种毛色随时换，叫什么都由你决定
+    · 换皮肤 / 改名：五十五种毛色随时换，叫什么都由你决定
     · 设置窗口：名字、皮肤、作息、喝水、AI、串门、散步和省电都能调
     · 透明区域点击穿透：只有猫身上的像素会拦住鼠标
     · 散步 / 甩飞：会自己溜达，也可以按住拖快一点把它甩出去
@@ -158,7 +158,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.9.2"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -178,7 +178,8 @@ STATS_DEFAULTS = {
     "water_cups": 0,
 }
 
-DATA_DIR = os.path.join(
+# v1.9.2：支持 DESKCAT_DATA 环境变量覆盖数据目录（测试 / 便携用）
+DATA_DIR = os.environ.get("DESKCAT_DATA") or os.path.join(
     os.path.expanduser("~"), "Library", "Application Support", APP_NAME)
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 AI_FILE = os.path.join(DATA_DIR, "ai.json")            # AI Key / 模型配置
@@ -254,6 +255,17 @@ SKINS = {
     "蜂蜜黄": (1.30, 0.80, 0.10),
     "丁香紫": (0.98, 0.80, 1.12),
     "鼠尾草绿": (0.82, 0.84, 0.60),
+    # v1.9.2 补充：十款新毛色
+    "午夜蓝": (0.32, 0.42, 0.95),
+    "橄榄绿": (0.72, 0.86, 0.40),
+    "砖红": (0.72, 0.36, 0.30),
+    "杏仁白": (1.28, 1.06, 0.98),
+    "品红": (1.10, 0.30, 0.62),
+    "芥末黄": (1.05, 0.92, 0.20),
+    "银灰": (0.88, 0.88, 0.90),
+    "紫藤": (0.72, 0.58, 1.05),
+    "陶土橙": (1.10, 0.48, 0.32),
+    "深海青": (0.20, 0.72, 0.78),
 }
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
@@ -696,19 +708,23 @@ def _power_home_dir() -> str:
 def _power_safe_path(path: str) -> tuple:
     """路径必须落在用户目录内。返回 (ok, 规范化路径或原因)。"""
     raw = (path or "").strip().strip('"').strip("'")
-    home = os.path.abspath(_power_home_dir())
+    home = os.path.realpath(_power_home_dir())
     if not raw:
         return True, home
     try:
-        full = os.path.abspath(os.path.expanduser(raw))
-        if not os.path.isabs(raw) or raw.startswith((".", "..")):
-            full = os.path.abspath(os.path.join(home, raw))
+        # 先展开 ~ 再判断绝对/相对；旧实现把没展开的 "~" 直接拼进 home，
+        # 会得到 /Users/xxx/~/Documents 这种不存在的路径
+        expanded = os.path.expanduser(raw)
+        full = os.path.abspath(
+            expanded if os.path.isabs(expanded)
+            else os.path.join(home, expanded))
     except Exception:
         return False, "路径看不懂"
     try:
-        if os.path.commonpath([full, home]) != home:
+        # realpath 解析符号链接，防止用指向目录外的链接绕过边界
+        if os.path.commonpath([os.path.realpath(full), home]) != home:
             return False, "出于安全，团子只看得到你的用户目录（%s）" % home
-    except ValueError:
+    except (ValueError, OSError):
         return False, "路径在别的卷上，团子够不到"
     return True, full
 
@@ -730,7 +746,24 @@ def _power_executor(name: str, args: dict) -> tuple:
                 subprocess.Popen(["open", "-a", target])
                 return True, "已打开 %s" % app
             if os.path.sep in app or app.endswith(".app"):
-                subprocess.Popen(["open", app])
+                # 路径式打开也圈在「用户目录 + Applications」里，
+                # 与 list_dir / read_file 的边界保持一致
+                try:
+                    full = os.path.realpath(os.path.expanduser(app))
+                except Exception:
+                    return False, "这个路径看不懂：%s" % app
+                home = os.path.realpath(_power_home_dir())
+                allowed = ["/Applications", "/System/Applications",
+                           os.path.join(home, "Applications")]
+                try:
+                    inside = (os.path.commonpath([full, home]) == home or any(
+                        os.path.commonpath([full, d]) == d for d in allowed))
+                except ValueError:
+                    inside = False
+                if not inside:
+                    return False, ("出于安全，团子只开用户目录和 "
+                                   "Applications 里的东西：%s" % app)
+                subprocess.Popen(["open", full])
                 return True, "已打开 %s" % app
             return False, "没找到叫「%s」的应用（我只会按名字开常见应用）" % app
         if name == "list_dir":
@@ -2946,10 +2979,16 @@ class PetCore:
         self.hearts = [h for h in self.hearts if h["age"] < h["life"]]
 
     # ---------------- 绘制 ----------------
-    def _tinted(self, rm: float, gm: float, bm: float) -> Image.Image:
-        """皮肤倍率 × 心情倍率一起给猫上色；1.0 表示不变。"""
-        sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
-        rm, gm, bm = rm * sr, gm * sg, bm * sb
+    def _tinted(self, rm: float, gm: float, bm: float,
+                skinless: bool = False) -> Image.Image:
+        """皮肤倍率 × 心情倍率一起给猫上色；1.0 表示不变。
+
+        skinless=True 时不叠加当前皮肤，只按传入倍率上色（皮肤预览用），
+        否则会把预览色再乘一遍当前皮肤色导致偏色。
+        """
+        if not skinless:
+            sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
+            rm, gm, bm = rm * sr, gm * sg, bm * sb
         if abs(rm - 1) < 0.001 and abs(gm - 1) < 0.001 and abs(bm - 1) < 0.001:
             return self.base
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
@@ -3536,12 +3575,14 @@ def _mac_get_ignores_mouse(widget):
 def run_qt(quiet: bool = False, uitest: bool = False):
     from PyQt6.QtCore import Qt, QTimer, QPoint, QTime
     from PyQt6.QtGui import (QImage, QPixmap, QPainter, QAction, QCursor,
-                             QGuiApplication, QIcon, QKeySequence, QTextCursor)
+                             QGuiApplication, QIcon, QKeySequence, QTextCursor,
+                             QColor)
     from PyQt6.QtWidgets import (
         QApplication, QWidget, QMenu, QMessageBox, QInputDialog,
         QSystemTrayIcon, QDialog, QDialogButtonBox, QFormLayout,
         QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
-        QCheckBox, QSpinBox, QTimeEdit, QGroupBox, QPushButton, QTextEdit)
+        QCheckBox, QSpinBox, QTimeEdit, QGroupBox, QPushButton, QTextEdit,
+        QStackedWidget, QGridLayout, QScrollArea, QFrame)
 
     app = QApplication(sys.argv)
     app.setApplicationName("团子桌宠")
@@ -5198,22 +5239,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._fill_menu(self._tray_menu, tray=True)
 
         def contextMenuEvent(self, e):
-            self._menu_open = True
+            # v1.9.0 界面版：右键不再弹长菜单，改为打开菜单面板
             self._apply_ignore_mouse(False)
-            m = self._build_menu()
-            if uitest:
-                # 自检时只验证菜单能建出来，不阻塞在原生菜单事件循环里
-                print("  context menu built:", len(m.actions()), "items")
-                m.deleteLater()
-                self._menu_open = False
-                self._sync_click_through(force=True)
-                return
-            try:
-                m.exec(QCursor.pos())
-            finally:
-                m.deleteLater()
-                self._menu_open = False
-                self._sync_click_through(force=True)
+            open_panel()
 
         def closeEvent(self, e):
             core.save_state(self.x(), self.y())
@@ -5222,6 +5250,531 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 e.ignore()
             else:
                 super().closeEvent(e)
+
+    # =============================================================
+    #  菜单面板（v1.9.0 界面版：右键长菜单 → 面板）
+    # =============================================================
+    panel_win = None
+    ledger_win = None
+
+    class PanelWindow(QWidget):
+        """右键菜单的面板替代：主页 / 串门 / 皮肤 / 伙伴四页。"""
+
+        PANEL_STYLE = """
+            QPushButton {
+                background-color: #FFF3DF;
+                border: 1px solid #F0D9B8;
+                border-radius: 12px;
+                padding: 6px 4px;
+                color: #6B4A2B;
+                font-size: 13px;
+            }
+            QPushButton:hover {
+                background-color: #FFC98F;
+                border-color: #F5A85C;
+            }
+            QPushButton:pressed {
+                background-color: #F5A85C;
+            }
+            QLabel {
+                color: #6B4A2B;
+            }
+            QLabel#panelTitle {
+                font-size: 15px;
+                font-weight: bold;
+            }
+            QScrollArea {
+                background: transparent;
+                border: none;
+            }
+            QScrollArea > QWidget > QWidget {
+                background: transparent;
+            }
+        """
+
+        def __init__(self):
+            super().__init__()
+            self.setWindowFlags(Qt.WindowType.Window
+                                | Qt.WindowType.FramelessWindowHint
+                                | Qt.WindowType.Tool
+                                | Qt.WindowType.WindowStaysOnTopHint)
+            # 应用失活时 Tool 窗口默认会集体隐藏——桌宠类应用必须常显
+            self.setAttribute(
+                Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
+            # 半透明奶油底：透明窗口 + 自绘圆角底
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setWindowTitle("团子 · 菜单")
+            self.setFixedSize(380, 520)
+            self.setStyleSheet(self.PANEL_STYLE)
+
+            root = QVBoxLayout(self)
+            root.setContentsMargins(12, 8, 12, 12)
+            root.setSpacing(8)
+
+            head = QHBoxLayout()
+            title = QLabel("团子 · 菜单", self)
+            title.setObjectName("panelTitle")
+            self.close_btn = QPushButton("✕", self)
+            self.close_btn.setFixedSize(26, 26)
+            self.close_btn.setToolTip("关闭面板")
+            self.close_btn.clicked.connect(self._close)
+            head.addWidget(title)
+            head.addStretch(1)
+            head.addWidget(self.close_btn)
+            root.addLayout(head)
+
+            self.stack = QStackedWidget(self)
+            root.addWidget(self.stack, 1)
+
+            self._buttons = []
+            self._page_buttons = {}
+            self.rebuild()
+
+        # ---------- 外观 ----------
+        def paintEvent(self, e):
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setBrush(QColor(255, 248, 235, 240))
+            p.setPen(QColor(232, 200, 160, 230))
+            p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 16, 16)
+
+        # ---------- v1.9.0：按住空白处拖动面板（按钮会消费自己的事件）----------
+        def mousePressEvent(self, e):
+            if e.button() == Qt.MouseButton.LeftButton:
+                self._press_off = (e.globalPosition().toPoint()
+                                   - self.frameGeometry().topLeft())
+            super().mousePressEvent(e)
+
+        def mouseMoveEvent(self, e):
+            if (hasattr(self, "_press_off")
+                    and e.buttons() & Qt.MouseButton.LeftButton):
+                try:
+                    self.move(e.globalPosition().toPoint() - self._press_off)
+                except Exception:
+                    pass
+            else:
+                super().mouseMoveEvent(e)
+
+        def mouseReleaseEvent(self, e):
+            self._press_off = None
+            super().mouseReleaseEvent(e)
+
+        # ---------- 生命周期 ----------
+        def closeEvent(self, e):
+            # 和聊天窗一致：关闭=隐藏，随应用退出才真正销毁
+            self.hide()
+            e.ignore()
+
+        def showEvent(self, e):
+            super().showEvent(e)
+            try:
+                win._menu_open = True
+            except Exception:
+                pass
+
+        def hideEvent(self, e):
+            try:
+                win._menu_open = False
+                win._sync_click_through(force=True)
+            except Exception:
+                pass
+            super().hideEvent(e)
+
+        def _close(self):
+            try:
+                self.hide()
+            except Exception:
+                pass
+
+        # ---------- 点击分发（所有回调都 try/except 包裹） ----------
+        def _run(self, cb, stay=False):
+            try:
+                cb()
+            except Exception:
+                try:
+                    core.hint("哎呀，面板这边出错了…")
+                except Exception:
+                    pass
+            if stay:
+                try:
+                    self.rebuild()
+                except Exception:
+                    pass
+            else:
+                self._close()
+
+        # ---------- 重建（每次打开面板都按 core 状态刷新全部文字） ----------
+        def rebuild(self):
+            idx = self.stack.currentIndex()
+            if idx < 0:
+                idx = 0
+            while self.stack.count():
+                w = self.stack.widget(0)
+                self.stack.removeWidget(w)
+                w.deleteLater()
+            self._buttons = []
+            self._page_buttons = {}
+            self._build_home_page()
+            self._build_visit_page()
+            self._build_skin_page()
+            self._build_buddies_page()
+            self.stack.setCurrentIndex(min(idx, self.stack.count() - 1))
+
+        def _finish_page(self, pidx, page):
+            self._page_buttons[pidx] = [
+                b for b in self._buttons if b.parent() is page]
+            self.stack.addWidget(self._wrap_page(page))
+
+        def _wrap_page(self, page):
+            sa = QScrollArea(self)
+            sa.setWidgetResizable(True)
+            sa.setFrameShape(QFrame.Shape.NoFrame)
+            sa.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            sa.viewport().setAutoFillBackground(False)
+            sa.setWidget(page)
+            return sa
+
+        def _add_btn(self, page, grid, row, col, text, cb, stay=False,
+                     tip=None):
+            b = QPushButton(text, page)
+            b.setMinimumHeight(36)
+            if tip:
+                b.setToolTip(tip)
+            b.clicked.connect(
+                lambda checked=False, cb=cb, stay=stay: self._run(cb, stay))
+            grid.addWidget(b, row, col)
+            self._buttons.append(b)
+            return b
+
+        def _add_back(self, page, grid, row):
+            b = QPushButton("← 返回", page)
+            b.setMinimumHeight(36)
+            b.clicked.connect(
+                lambda checked=False: self._run(
+                    lambda: self.stack.setCurrentIndex(0), True))
+            grid.addWidget(b, row, 0, 1, 2)
+            self._buttons.append(b)
+            grid.setRowStretch(row + 1, 1)
+            return b
+
+        def _on_off(self, v):
+            return "开" if v else "关"
+
+        def _toggle_focus(self):
+            if core.focus_active():
+                win.do_stop_focus()
+            else:
+                win.do_start_focus(CFG["focus_presets"][0])
+
+        # ---------- 主页 ----------
+        def _build_home_page(self):
+            page = QWidget(self)
+            grid = QGridLayout(page)
+            grid.setContentsMargins(2, 2, 2, 2)
+            grid.setSpacing(6)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+
+            focus_active = core.focus_active()
+            focus_left = core.focus_left() if focus_active else 0
+            if focus_active:
+                focus_text = "番茄钟 · 专注中 %d:%02d" % (
+                    focus_left // 60, focus_left % 60)
+            else:
+                focus_text = "番茄钟 · %d 分钟" % CFG["focus_presets"][0]
+
+            items = [
+                ("喂食 +%d" % CFG["feed_value"], win.do_feed, False),
+                ("逗一逗", win.do_play, False),
+                ("摸一摸", win.do_pet, False),
+                ("和团子聊天", lambda: open_chat(), False),
+                ("心理辅导：" + self._on_off(core.ai_mode == "counsel"),
+                 toggle_counsel, True),
+                ("学习模式：" + self._on_off(core.ai_mode == "study"),
+                 toggle_study, True),
+                ("社交模式：" + self._on_off(core.ai_mode == "social"),
+                 toggle_social, True),
+                ("权限模式：" + self._on_off(core.ai_mode == "power"),
+                 toggle_power, True),
+                ("搜索模式：" + self._on_off(core.search_mode),
+                 toggle_search, True),
+                ("画礼物", open_draw, False),
+                ("礼物舱", open_gallery, False),
+                (focus_text, self._toggle_focus, True),
+                ("心情日记", show_journal, False),
+                ("心情报告", lambda: append_lines(core.mood_report_lines()),
+                 False),
+                ("学习笔记", lambda: append_lines(core.study_note_lines(12)),
+                 False),
+                ("社交笔记", lambda: append_lines(core.social_note_lines(12)),
+                 False),
+                ("小账本", open_ledger, False),
+                ("提示音：" + self._on_off(not core.muted),
+                 win.toggle_sound, True),
+                ("总在最前：" + self._on_off(core.topmost),
+                 win.toggle_top, True),
+                ("重置饱食度", win.do_reset, False),
+                ("关于", open_about, False),
+                ("退出", quit_app, False),
+                ("串门 →", lambda: self.stack.setCurrentIndex(1), True),
+                ("伙伴 →", lambda: self.stack.setCurrentIndex(3), True),
+                ("皮肤 →", lambda: self.stack.setCurrentIndex(2), True),
+            ]
+            for i, (text, cb, stay) in enumerate(items):
+                self._add_btn(page, grid, i // 2, i % 2, text, cb, stay)
+            self._finish_page(0, page)
+
+        # ---------- 串门页 ----------
+        def _build_visit_page(self):
+            page = QWidget(self)
+            grid = QGridLayout(page)
+            grid.setContentsMargins(2, 2, 2, 2)
+            grid.setSpacing(6)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+
+            r = 0
+            self._add_btn(page, grid, r, 0,
+                          "允许串门：" + self._on_off(core.allow_visit),
+                          lambda: core.set_allow_visit(
+                              not core.allow_visit), True)
+            self._add_btn(page, grid, r, 1, "刷新邻居",
+                          lambda: core.hint("正在找邻居…"), True)
+            r += 1
+            room_label = ("串门暗号：" + core.net_room) if core.net_room \
+                else "设置串门暗号…"
+            self._add_btn(page, grid, r, 0, room_label, open_room_dialog)
+            if core.net_room:
+                self._add_btn(page, grid, r, 1, "退出暗号房间",
+                              core.leave_room)
+            r += 1
+            if core.away:
+                self._add_btn(page, grid, r, 0, "回家", go_home)
+            if core.guest:
+                self._add_btn(page, grid, r, 1, "送客",
+                              core.nm.send_guest_away)
+            if core.away or core.guest:
+                r += 1
+            peers = core.net_peers[:8]
+            if peers:
+                for i, p in enumerate(peers):
+                    label = "%s（%s）" % (
+                        p.get("host", ""),
+                        "暗号好友" if p.get("mqtt") else p.get("ip", ""))
+                    self._add_btn(page, grid, r + i // 2, i % 2, label,
+                                  lambda checked=False, pp=p:
+                                      core._visit_peer(pp),
+                                  tip="去 %s 家串门"
+                                      % p.get("host", "邻居家"))
+                r += (len(peers) + 1) // 2
+            else:
+                lbl = QLabel("（还没发现邻居…）", page)
+                grid.addWidget(lbl, r, 0, 1, 2)
+                r += 1
+            self._add_back(page, grid, r)
+            self._finish_page(1, page)
+
+        # ---------- 皮肤页 ----------
+        def _build_skin_page(self):
+            page = QWidget(self)
+            grid = QGridLayout(page)
+            grid.setContentsMargins(2, 2, 2, 2)
+            grid.setSpacing(6)
+            cols = 5
+            for i, (name, mult) in enumerate(SKINS.items()):
+                # v1.9.0：预览 = 真实上色后的猫图（与桌面渲染一致）
+                # 注意 skinless=True：只上目标皮肤色，不叠当前皮肤，避免串色
+                thumb = None
+                try:
+                    thumb = core._tinted(*mult, skinless=True)
+                except Exception:
+                    thumb = None
+                text = ("✓ " + name) if core.skin == name else name
+                b = QPushButton(text, page)
+                b.setMinimumHeight(40)
+                b.setToolTip(name)
+                if thumb is not None:
+                    try:
+                        t = thumb.copy()
+                        t.thumbnail((44, 30), Image.LANCZOS)
+                        from PyQt6.QtGui import QImage, QPixmap, QIcon
+                        qimg = QImage(t.tobytes("raw", "RGBA"),
+                                      t.width, t.height, t.width * 4,
+                                      QImage.Format.Format_RGBA8888).copy()
+                        b.setIcon(QIcon(QPixmap.fromImage(qimg)))
+                        b.setIconSize(QtCore.QSize(44, 30))
+                    except Exception:
+                        pass
+                b.setStyleSheet(
+                    "QPushButton {"
+                    " background-color: #FFF6E8;"
+                    " border: 1px solid rgba(150, 110, 60, 90);"
+                    " border-radius: 10px; padding: 4px 2px;"
+                    " color: #5B3A1E; font-size: 12px;"
+                    "}"
+                    "QPushButton:hover {"
+                    " border: 2px solid #FF8C3B;"
+                    "}")
+                b.clicked.connect(
+                    lambda checked=False, n=name:
+                        self._run(lambda: core.set_skin(n), True))
+                grid.addWidget(b, i // cols, i % cols)
+                self._buttons.append(b)
+            row = (len(SKINS) + cols - 1) // cols
+            self._add_back(page, grid, row)
+            self._finish_page(2, page)
+
+        # ---------- 伙伴页 ----------
+        def _build_buddies_page(self):
+            page = QWidget(self)
+            grid = QGridLayout(page)
+            grid.setContentsMargins(2, 2, 2, 2)
+            grid.setSpacing(6)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+            r = 0
+            self._add_btn(page, grid, r, 0, "叫小绿出来",
+                          lambda: self._partner_hint("小绿"),
+                          tip="伙伴桌宠（Windows 版）")
+            self._add_btn(page, grid, r, 1, "叫大虎出来",
+                          lambda: self._partner_hint("大虎"))
+            r += 1
+            self._add_btn(page, grid, r, 0, "叫小耄出来",
+                          lambda: self._partner_hint("小耄"))
+            self._add_btn(page, grid, r, 1, "伙伴们都回家",
+                          lambda: self._partner_hint(None))
+            r += 1
+            note = QLabel("macOS 版还没有伙伴；小绿 / 大虎 / 小耄"
+                          "住在 Windows 版里哦～", page)
+            note.setWordWrap(True)
+            grid.addWidget(note, r, 0, 1, 2)
+            r += 1
+            self._add_back(page, grid, r)
+            self._finish_page(3, page)
+
+        def _partner_hint(self, who):
+            if who:
+                core.hint("macOS 版还没有「%s」，它在 Windows 版里玩哦～"
+                          % who)
+            else:
+                core.hint("伙伴们都在 Windows 版里，这边还没有它们～")
+
+        # ---------- 自检用 ----------
+        def _all_buttons(self):
+            return list(self._buttons)
+
+        def click_all(self, skip=()):
+            """自检用：逐页点击所有按钮（跳过指定文字），点完即重取该页列表。"""
+            skip = set(skip)
+            total = 0
+            for page_idx in range(self.stack.count()):
+                self.stack.setCurrentIndex(page_idx)
+                clicked = set()
+                while True:
+                    try:
+                        app.processEvents()
+                    except Exception:
+                        pass
+                    target = None
+                    for b in self._page_buttons.get(page_idx, []):
+                        if b.text() in skip or b.text() in clicked:
+                            continue
+                        target = b
+                        break
+                    if target is None:
+                        break
+                    clicked.add(target.text())
+                    target.click()
+                    total += 1
+            return total
+
+    def open_panel():
+        nonlocal panel_win
+        try:
+            if panel_win is None or not panel_win.isVisible():
+                panel_win = PanelWindow()
+            else:
+                panel_win.rebuild()
+            try:
+                scr = screen_at(QCursor.pos()) or screen
+                geo = scr.availableGeometry()
+                x = win.x() + win.width() + 12
+                y = win.y() + win.height() // 2 - panel_win.height() // 2
+                x, y = clamp_to_screen(x, y, panel_win.width(),
+                                       panel_win.height(), scr)
+                panel_win.move(x, y)
+            except Exception:
+                pass
+            panel_win.show()
+            panel_win.raise_()
+            panel_win.activateWindow()
+        except Exception:
+            try:
+                core.hint("菜单面板没打开…")
+            except Exception:
+                pass
+
+    def open_ledger():
+        """小账本：只读展示持久化统计（纯窗口层，不动业务逻辑）。"""
+        nonlocal ledger_win
+        try:
+            if ledger_win is None or not ledger_win.isVisible():
+                try:
+                    start = datetime.date.fromtimestamp(
+                        core.first_seen).strftime("%Y-%m-%d")
+                except Exception:
+                    start = "很久以前"
+                ledger_win = QWidget()
+                ledger_win.setWindowFlags(Qt.WindowType.Window
+                                          | Qt.WindowType.WindowStaysOnTopHint)
+                ledger_win.setWindowTitle("团子的小账本")
+                layout = QVBoxLayout(ledger_win)
+                layout.setContentsMargins(16, 14, 16, 12)
+                label = QLabel(
+                    "和 %s 一起度过的账本\n\n"
+                    "认识于 %s · 至今 %d 天\n"
+                    "喂食 %d 次 · 抚摸 %d 次 · 逗玩 %d 次\n"
+                    "签到 %d 次 · 零食 %d 次\n"
+                    "专注 %d 次 · 共 %d 分钟\n"
+                    "喝水 %d 杯 · 小鱼干存粮 %d 根\n"
+                    "连续陪伴 %d 天（最长 %d 天）· 连续签到 %d 天\n\n"
+                    "当前心情：%s · 饱食度：%d / 100"
+                    % (core.name, start, core.days_together(),
+                       int(core.stats.get("feeds", 0)),
+                       int(core.stats.get("pets", 0)),
+                       int(core.stats.get("plays", 0)),
+                       int(core.stats.get("checkins", 0)),
+                       int(core.stats.get("snacks_fed", 0)),
+                       int(core.stats.get("focus_sessions", 0)),
+                       int(core.stats.get("focus_minutes", 0)),
+                       int(core.stats.get("water_cups", 0)),
+                       int(core.snacks),
+                       int(core.stats.get("streak", 0)),
+                       int(core.stats.get("best_streak", 0)),
+                       int(core.checkin_streak),
+                       core.mood, int(core.satiety)),
+                    ledger_win)
+                layout.addWidget(label)
+                row = QHBoxLayout()
+                row.addStretch(1)
+                ok_btn = QPushButton("确定", ledger_win)
+                ok_btn.clicked.connect(ledger_win.close)
+                row.addWidget(ok_btn)
+                layout.addLayout(row)
+                ledger_win.adjustSize()
+                geo = screen.availableGeometry()
+                ledger_win.move(
+                    geo.x() + (geo.width() - ledger_win.width()) // 2,
+                    geo.y() + (geo.height() - ledger_win.height()) // 2 - 40)
+                ledger_win.show()
+            ledger_win.raise_()
+            ledger_win.activateWindow()
+        except Exception:
+            try:
+                core.hint("小账本没打开…")
+            except Exception:
+                pass
 
     # ---------- 提示音 ----------
     def beep(kind: str):
@@ -5329,29 +5882,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             core.last_interact = time.time()
 
         def test_menu():
-            """建出菜单并触发安全项，确认不会抛异常。"""
+            """建出菜单面板并逐个点击安全按钮，确认不会抛异常。"""
             core.hint_until = 0.0
-            m = win._build_menu()
-            skip = ("退出", "关于团子", "隐藏团子", "显示团子", "召回团子",
-                    "重置饱食度", "提示音", "总在最前", "夜间打盹",
-                    "透明区域点击穿透", "省电模式", "设置", "去散散步",
-                    "自动散步", "喝水提醒", "我喝水啦", "每日签到",
-                    "喂零食", "给团子改名", "饱食度：", "心情：",
-                    "小鱼干：")
-            triggered = 0
-            for a in m.actions():
-                t = a.text()
-                if a.menu() is not None:
-                    # 换皮肤子菜单：逐个触发，验证全部毛色（含新增 4 种）都能应用
-                    if t == "换皮肤":
-                        for sk in a.menu().actions():
-                            sk.trigger()
-                    continue
-                if not t or t.startswith(skip):
-                    continue
-                a.trigger()
-                triggered += 1
-            m.deleteLater()
+            open_panel()
+            app.processEvents()
+            if panel_win is None:
+                print("  panel missing")
+                return
+            print("  panel pages:", panel_win.stack.count())
+            print("  panel buttons:", len(panel_win._all_buttons()))
+            triggered = panel_win.click_all(skip=("退出", "关于"))
+            panel_win._close()
             print("  menu items triggered:", triggered)
             if win._tray is not None:
                 win._refresh_tray_menu()
@@ -5589,8 +6130,24 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 win.recall()
                 print("  recalled ok:", win.isVisible())
 
+        def panel_shot():
+            open_panel()
+            app.processEvents()
+            app.processEvents()
+            if panel_win is not None:
+                for i, name in enumerate(("home", "visit", "skin",
+                                          "buddies")):
+                    panel_win.stack.setCurrentIndex(i)
+                    app.processEvents()
+                    panel_win.grab().save(
+                        os.path.join(out, "uitest_panel_%s.png" % name))
+                print("  menu panel:", panel_win.width(), "x",
+                      panel_win.height())
+                panel_win._close()
+
         QTimer.singleShot(5450, test_hide)
         QTimer.singleShot(5650, test_show)
+        QTimer.singleShot(5800, panel_shot)
         QTimer.singleShot(5950, quit_app)
         # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检
         QTimer.singleShot(6800, lambda: (
@@ -5680,13 +6237,13 @@ def selftest():
     f7.save(os.path.join(out, "mac_test_skin.png"))
     core.set_skin("原色")
 
-    # v1.8.2：全部预设毛色（14 + 4 + 12 + 10 节日限定 + 5 自然系；调色拉开相近色）都能上色，且互不重复
+    # 全部预设毛色（14 + 4 + 12 + 10 节日限定 + 5 自然系；调色拉开相近色）都能上色，且互不重复
     skin_tints = set()
     for skin_name in SKINS:
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 45
+    assert len(SKINS) == 55
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -5986,7 +6543,7 @@ def selftest():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  v1.8.2 checks: %d skins OK (14 + 4 本地 + 27 新)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 37 新)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
 

@@ -28,6 +28,7 @@
     · 透明区域点击穿透：只有猫身上的像素会拦住鼠标
     · 散步 / 甩飞：会自己溜达，也可以按住拖快一点把它甩出去
     · AI 聊天：接 DeepSeek API，团子按角色人设回复，头顶冒回复气泡
+    · 本地模式（v2.0）：接本机 Ollama，免 API Key、不联网，气泡淡青色
     · 心理辅导：切换成共情倾听者，每轮倾诉自动记进本地心情日记
     · 礼物：给团子画一张画，本地识别形状并收进礼物舱
     · 串门：局域网自动发现邻居；也能用暗号跨城市拜访好友
@@ -126,6 +127,10 @@ CFG = {
     "fps_sleep": 10,          # 打盹时
     # —— v1.5 AI 聊天（DeepSeek API）——
     "ai_model": "deepseek-chat",
+    # —— v2.0 本地模式（Ollama，OpenAI 兼容接口）——
+    "local_base_url": "http://127.0.0.1:11434/v1",
+    "local_model": "qwen2.5:3b",
+    "local_max_tokens": 220,
     "ai_base_url": "https://api.deepseek.com",
     "ai_temperature": 0.9,
     "ai_max_tokens": 120,
@@ -314,6 +319,17 @@ SKINS = {
     "黑巧": (0.44, 0.34, 0.29),
     "石榴红": (1.23, 0.2, 0.52),
 }
+
+# v2.0 本地模式：沿用团子人设，说明自己跑在本机 Ollama 上
+AI_LOCAL_SYSTEM = (
+    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
+    "现在运行在「本地模式」：你由主人电脑上的 Ollama 在本地驱动，"
+    "不联网、不需要任何 API Key，聊天内容只留在本机。\n"
+    "性格：呆萌、黏人、小傲娇、容易满足，说话软乎乎的。\n"
+    "说话规则：回复短，1~2 句、不超过 60 字，全程中文；"
+    "像小猫一样，偶尔「喵～」和颜文字；"
+    "不要 Markdown、列表、代码；永远喜欢主人。"
+)
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
 AI_SYSTEM = (
@@ -1136,7 +1152,7 @@ class PetCore:
         # —— v1.5 AI 聊天 / 心理辅导 ——
         self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
         if self.ai_mode not in ("chat", "counsel", "study", "social",
-                                "power"):
+                                "power", "local"):
             self.ai_mode = "chat"
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
@@ -1148,6 +1164,10 @@ class PetCore:
         self.ai_key = str(ai_cfg.get("api_key", "") or "").strip()
         self.ai_model = str(ai_cfg.get("model", "") or CFG["ai_model"])
         self.ai_base_url = str(ai_cfg.get("base_url", "") or CFG["ai_base_url"])
+        self.local_base_url = str(ai_cfg.get("local_base_url", "")
+                                or CFG["local_base_url"])
+        self.local_model = str(ai_cfg.get("local_model", "")
+                              or CFG["local_model"])
         self.ai_history = []
         self.ai_counsel_history = []
         self.ai_study_history = []         # v1.7.4：学习模式的对话上下文（本次运行）
@@ -1161,7 +1181,7 @@ class PetCore:
         self.journal = _journal_load()
         self.study_notes = _study_load()   # v1.7.4：学习笔记
         self.social_notes = _social_load()  # v1.7.5：社交笔记
-        self.chat_key_mode = not self.ai_key
+        self.chat_key_mode = (not self.ai_key) and self.ai_mode != "local"
         self.chat_bubble_text = ""
         self.chat_bubble_until = 0.0
 
@@ -1829,6 +1849,8 @@ class PetCore:
             base = "和团子聊聊人际"
         elif self.ai_mode == "power":
             base = "团子小助手 · 完全权限"
+        elif self.ai_mode == "local":
+            base = "和团子聊天 · 本地模式"
         elif self.search_mode:
             base = "和团子聊天 · 联网搜索"
         else:
@@ -1857,6 +1879,10 @@ class PetCore:
                      "（比如邮件导出的 .txt/.eml 文本），"
                      "每步操作都会在聊天里告诉你；"
                      "出于安全，我只在你自己的用户目录里找文件）"]
+        elif self.ai_mode == "local":
+            lines = ["团子：喵～ 本地模式开啦，不用 Key 也不用联网！",
+                     "（本地模式：我跑在你电脑上的 Ollama 里，"
+                     "聊天内容只留在本机；先在设置里装好 Ollama 并下载模型喵～）"]
         elif self.ai_key:
             if self.search_mode:
                 lines = ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
@@ -1962,11 +1988,14 @@ class PetCore:
 
     def set_ai_mode(self, mode: str):
         """v1.7.4/v1.8.0：聊天模式体系支持 chat / counsel / study / social / power。"""
-        if mode not in ("chat", "counsel", "study", "social", "power"):
+        if mode not in ("chat", "counsel", "study", "social", "power",
+                        "local"):
             mode = "chat"
         if mode == self.ai_mode:
             return
         self.ai_mode = mode
+        # v2.0：本地模式免 Key；切回联网模式且无 Key 时恢复 Key 引导
+        self.chat_key_mode = (not self.ai_key) and mode != "local"
         if self.overlap_mode == mode:
             self.overlap_mode = ""     # v1.9.3：重叠第二模式不能等于主模式
         self.save_state()
@@ -1981,6 +2010,9 @@ class PetCore:
         elif mode == "power":
             self.hint("权限模式开啦，帮你开 App 查文件")
             self._chat_bubble("小助手上线，开 App 查文件都交给我～", 4.5)
+        elif mode == "local":
+            self.hint("本地模式开啦，免 Key、不联网")
+            self._chat_bubble("我在你电脑里喵～ 不用 Key 也不用联网～", 4.5)
         else:  # social
             self.hint("社交模式开啦，人情世故都能聊")
             self._chat_bubble("不着急、不害怕、脸皮厚一点～", 4.5)
@@ -2027,6 +2059,12 @@ class PetCore:
     def toggle_study(self):
         """v1.7.4：学习模式开关（气泡变淡绿色）。"""
         self.set_ai_mode("chat" if self.ai_mode == "study" else "study")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def toggle_local(self):
+        """v2.0：本地 Ollama 模式开关（气泡淡青色，免 Key）。"""
+        self.set_ai_mode("chat" if self.ai_mode == "local" else "local")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
 
@@ -2232,6 +2270,10 @@ class PetCore:
                 system = AI_POWER_SYSTEM
                 max_tokens = int(CFG["power_max_tokens"])
                 hist = self.ai_power_history
+            elif mode == "local":
+                system = AI_LOCAL_SYSTEM
+                max_tokens = int(CFG["local_max_tokens"])
+                hist = self.ai_history
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 max_tokens = (220 if searching else CFG["ai_max_tokens"])
@@ -2261,6 +2303,13 @@ class PetCore:
                     timeout=CFG["ai_timeout"],
                     tools=POWER_TOOLS, executor=_power_executor,
                     max_rounds=int(CFG["power_max_rounds"]))
+            elif mode == "local":
+                ok, reply = ai_chat(
+                    "ollama", messages, model=self.local_model,
+                    base_url=self.local_base_url,
+                    temperature=CFG["ai_temperature"],
+                    max_tokens=max_tokens,
+                    timeout=CFG["ai_timeout"])
             else:
                 ok, reply = ai_chat(self.ai_key, messages,
                                     model=(CFG["ai_search_model"] if searching
@@ -2348,6 +2397,14 @@ class PetCore:
                 self.chat_key_mode = True
                 self._chat_log(
                     "团子：%s 这把 Key 我先忘掉了，再发我一把新的吧～" % reply[4:])
+            elif mode == "local" and not ok:
+                self._chat_log("团子：呜……连不上本地模型（%s）"
+                               % reply)
+                self._chat_log(
+                    "（本地模式排错：确认 Ollama 已启动，"
+                    "终端运行 ollama serve；再运行 ollama pull %s 下载模型；"
+                    "设置里可改本地地址和模型名）" % self.local_model)
+                self._chat_bubble("喵？本地模型没连上…")
             else:
                 self._chat_log("团子：呜……%s" % reply)
                 self._chat_bubble("喵？连不上…")
@@ -2801,7 +2858,8 @@ class PetCore:
             changed = True
 
         ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
-        if ai_mode not in ("chat", "counsel", "study", "social", "power"):
+        if ai_mode not in ("chat", "counsel", "study", "social", "power",
+                           "local"):
             ai_mode = self.ai_mode
         if ai_mode != self.ai_mode:
             self.ai_mode = ai_mode
@@ -2815,6 +2873,20 @@ class PetCore:
         if overlap_mode != self.overlap_mode:
             self.overlap_mode = overlap_mode
             self.state["overlap_mode"] = overlap_mode
+            changed = True
+        local_url = str(values.get("local_base_url", "") or "").strip()
+        if local_url and local_url != self.local_base_url:
+            self.local_base_url = local_url
+            cfg = _ai_load_config()
+            cfg["local_base_url"] = local_url
+            _ai_save_config(cfg)
+            changed = True
+        local_model = str(values.get("local_model", "") or "").strip()
+        if local_model and local_model != self.local_model:
+            self.local_model = local_model
+            cfg = _ai_load_config()
+            cfg["local_model"] = local_model
+            _ai_save_config(cfg)
             changed = True
 
         if changed:
@@ -3447,7 +3519,7 @@ class PetCore:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 / 重叠淡紫 气泡（与 Windows 版一致）
+        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 / 重叠淡紫 / 本地淡青 气泡
         if self._overlap_active():
             bubble_rgb = (232, 218, 255)   # v1.9.3：重叠模式淡紫气泡
         elif self.ai_mode == "counsel":
@@ -3458,6 +3530,8 @@ class PetCore:
             bubble_rgb = (255, 240, 220)
         elif self.ai_mode == "power":
             bubble_rgb = (255, 248, 200)   # v1.8.0：权限模式淡黄气泡
+        elif self.ai_mode == "local":
+            bubble_rgb = (214, 244, 240)   # v2.0：本地模式淡青色气泡
         elif self.search_mode:
             bubble_rgb = (222, 238, 255)
         else:
@@ -3855,6 +3929,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     def toggle_overlap():
         core.toggle_overlap()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
+    def toggle_local():
+        core.toggle_local()
         if chat is not None:
             chat.setWindowTitle(core.chat_title())
 
@@ -4652,9 +4731,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mode_box.addItem("学习模式", "study")
             mode_box.addItem("社交模式", "social")
             mode_box.addItem("权限模式", "power")
+            mode_box.addItem("本地模式（Ollama·免Key）", "local")
             mode_box.setCurrentIndex(
                 {"chat": 0, "counsel": 1, "study": 2, "social": 3,
-                 "power": 4}.get(core.ai_mode, 0))
+                 "power": 4, "local": 5}.get(core.ai_mode, 0))
             ai_form.addRow("聊天模式", mode_box)
             overlap_box = QComboBox()
             overlap_box.addItem("关（只用一个模式）", "")
@@ -4664,6 +4744,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 0, {"search": 1, "study": 2, "social": 3,
                     "counsel": 4}.get(core.overlap_mode, 0)))
             ai_form.addRow("重叠模式（v1.9.3，气泡变紫）", overlap_box)
+            local_url_edit = QLineEdit(core.local_base_url)
+            local_url_edit.setPlaceholderText("http://127.0.0.1:11434/v1")
+            ai_form.addRow("本地模型地址", local_url_edit)
+            local_model_edit = QLineEdit(core.local_model)
+            local_model_edit.setPlaceholderText("qwen2.5:3b")
+            ai_form.addRow("本地模型名", local_model_edit)
             outer.addWidget(ai_group)
 
             visit_group = QGroupBox("串门")
@@ -4731,6 +4817,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "ai_mode": mode_box.currentData(),
                     "overlap_mode": overlap_box.currentData(),
                     "allow_visit": allow_check.isChecked(),
+                    "local_base_url": local_url_edit.text().strip(),
+                    "local_model": local_model_edit.text().strip(),
                 })
                 # AI Key 单独保存（留空表示沿用旧 Key）
                 if clear_key.isChecked():
@@ -5141,6 +5229,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_study.setChecked(core.ai_mode == "study")
             act_study.triggered.connect(toggle_study)
             m.addAction(act_study)
+
+            act_local = QAction("本地模式（Ollama·免Key）", m)
+            act_local.setCheckable(True)
+            act_local.setChecked(core.ai_mode == "local")
+            act_local.triggered.connect(toggle_local)
+            m.addAction(act_local)
 
             act_social = QAction("社交模式", m)
             act_social.setCheckable(True)
@@ -5652,6 +5746,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                  toggle_social, True),
                 ("权限模式：" + self._on_off(core.ai_mode == "power"),
                  toggle_power, True),
+                ("本地模式：" + self._on_off(core.ai_mode == "local"),
+                 toggle_local, True),
                 ("搜索模式：" + self._on_off(core.search_mode),
                  toggle_search, True),
                 ("重叠模式：" + (_OVERLAP_LABEL.get(core.overlap_mode, "") or "关"),
@@ -6481,6 +6577,14 @@ def selftest():
     assert core.chat_title() == "和团子聊聊人际"
     core.set_ai_mode("counsel")
     assert core.chat_title() == "和团子说说话 · 心理辅导"
+    # v2.0 本地模式：免 Key、标题正确、地址/模型可配置
+    core.ai_key = ""
+    core.set_ai_mode("local")
+    assert core.ai_mode == "local"
+    assert core.chat_title() == "和团子聊天 · 本地模式"
+    assert core.chat_key_mode is False
+    assert core.local_base_url.startswith("http://")
+    assert core.local_model
     core.set_ai_mode("chat")
     assert core.ai_mode == "chat"
 
@@ -6703,6 +6807,7 @@ def selftest():
     print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 38 扩展)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
+    print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")
 
 
 def _write_reset_state():

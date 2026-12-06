@@ -300,6 +300,19 @@ SKINS = {
     "灰粉": (0.84, 0.41, 0.69),
     "暗夜紫": (0.35, 0.3, 0.68),
     "奶油黄": (1.3, 1.2, 0.86),
+    # 第二批扩展：新增 12 款，已做近似色去重（与任意皮肤最小距离 ≥ 0.19）
+    "芋泥波波": (0.8, 0.72, 1.16),
+    "太妃糖": (1.02, 0.59, 0.47),
+    "椰奶白": (1.42, 1.36, 1.17),
+    "夜航黑": (0.24, 0.29, 0.43),
+    "火龙果": (1.32, 0.34, 0.78),
+    "牛油果": (0.53, 0.93, 0.36),
+    "桂花酿": (1.34, 1.08, 0.25),
+    "桑葚": (0.54, 0.26, 0.56),
+    "雾霭蓝": (0.73, 0.98, 1.01),
+    "白桃乌龙": (1.45, 1.08, 0.85),
+    "黑巧": (0.44, 0.34, 0.29),
+    "石榴红": (1.23, 0.2, 0.52),
 }
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
@@ -6387,7 +6400,7 @@ def selftest():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 86
+    assert len(SKINS) == 98
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -6687,7 +6700,7 @@ def selftest():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 26 扩展)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 38 扩展)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
 

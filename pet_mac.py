@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.9.2
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.9.3
 =============================================================
-  玩法（v1.9.2 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
+  玩法（v1.9.3 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
      打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
      社交 / 联网搜索 / 心理辅导升级，一句话：两条分支合体啦）
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
@@ -22,7 +22,8 @@
     · 每日签到领小鱼干，可以把小鱼干当零食喂给团子
     · 专注番茄钟：15/25/45 分钟，专注时不叫饿，完成后奖励小鱼干
     · 喝水提醒：白天间隔一段时间提醒喝水，也可以自己记一杯
-    · 换皮肤 / 改名：五十五种毛色随时换，叫什么都由你决定
+    · 换皮肤 / 改名：六十种毛色随时换，叫什么都由你决定
+    · 重叠模式（v1.9.3）：可选两个聊天模式一起生效，气泡变紫色
     · 设置窗口：名字、皮肤、作息、喝水、AI、串门、散步和省电都能调
     · 透明区域点击穿透：只有猫身上的像素会拦住鼠标
     · 散步 / 甩飞：会自己溜达，也可以按住拖快一点把它甩出去
@@ -158,7 +159,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.9.2"
+APP_VERSION = "1.9.3"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -266,6 +267,12 @@ SKINS = {
     "紫藤": (0.72, 0.58, 1.05),
     "陶土橙": (1.10, 0.48, 0.32),
     "深海青": (0.20, 0.72, 0.78),
+    # v1.9.3 新增：五款新毛色
+    "琥珀": (1.42, 0.75, 0.22),
+    "雾紫": (0.78, 0.72, 0.95),
+    "苔绿": (0.55, 0.62, 0.38),
+    "杏黄": (1.36, 0.82, 0.66),
+    "湖蓝": (0.60, 0.85, 0.95),
 }
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
@@ -569,6 +576,12 @@ def _ai_save_config(cfg: dict):
             json.dump(cfg, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+
+# v1.9.3 重叠模式：可选两个聊天模式一起生效（气泡变紫色）
+_OVERLAP_ORDER = ["", "search", "study", "social", "counsel"]
+_OVERLAP_LABEL = {"search": "联网搜索", "study": "学习",
+                  "social": "社交", "counsel": "心理辅导"}
 
 
 def ai_chat(api_key, messages, model="deepseek-chat",
@@ -1082,8 +1095,15 @@ class PetCore:
 
         # —— v1.5 AI 聊天 / 心理辅导 ——
         self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
-        if self.ai_mode not in ("chat", "counsel", "study", "social"):
+        if self.ai_mode not in ("chat", "counsel", "study", "social",
+                                "power"):
             self.ai_mode = "chat"
+        self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
+        if self.overlap_mode not in ("", "search", "study", "social",
+                                     "counsel"):
+            self.overlap_mode = ""
+        if self.overlap_mode == self.ai_mode:
+            self.overlap_mode = ""
         ai_cfg = _ai_load_config()
         self.ai_key = str(ai_cfg.get("api_key", "") or "").strip()
         self.ai_model = str(ai_cfg.get("model", "") or CFG["ai_model"])
@@ -1193,6 +1213,7 @@ class PetCore:
         self.state["eco_mode"] = self.eco_mode
         # v1.5：AI 模式 / 串门设置（旧存档没有就用默认值补上）
         self.state["ai_mode"] = self.ai_mode
+        self.state["overlap_mode"] = self.overlap_mode   # v1.9.3 重叠模式
         self.state["search_mode"] = self.search_mode   # v1.7.1 搜索开关
         self.state["allow_visit"] = self.allow_visit
         self.state["pet_color"] = list(self.pet_color)
@@ -1427,6 +1448,7 @@ class PetCore:
                 "eco_mode": bool(self.eco_mode),
                 # v1.5：AI 模式 / 礼物 / 串门
                 "ai_mode": self.ai_mode,
+                "overlap_mode": self.overlap_mode,
                 "search_mode": bool(self.search_mode),
                 "allow_visit": bool(self.allow_visit),
                 "pet_color": list(self.pet_color),
@@ -1751,48 +1773,65 @@ class PetCore:
         self.save_state()
 
     # ---------------- v1.5/v1.7.x：AI 聊天 + 辅导/学习/社交 ----------------
+    def _overlap_active(self):
+        """v1.9.3：重叠模式是否生效（第二模式存在且与主模式不同）。"""
+        return bool(self.overlap_mode
+                    and self.overlap_mode in _OVERLAP_LABEL
+                    and self.overlap_mode != self.ai_mode)
+
     def chat_title(self):
-        """标题随模式切换（与 Windows 版一致）。"""
+        """标题随模式切换（与 Windows 版一致）；v1.9.3 重叠模式加后缀。"""
         if self.ai_mode == "counsel":
-            return "和团子说说话 · 心理辅导"
-        if self.ai_mode == "study":
-            return "和团子一起学习"
-        if self.ai_mode == "social":
-            return "和团子聊聊人际"
-        if self.ai_mode == "power":
-            return "团子小助手 · 完全权限"
-        if self.search_mode:
-            return "和团子聊天 · 联网搜索"
-        return "和团子聊天"
+            base = "和团子说说话 · 心理辅导"
+        elif self.ai_mode == "study":
+            base = "和团子一起学习"
+        elif self.ai_mode == "social":
+            base = "和团子聊聊人际"
+        elif self.ai_mode == "power":
+            base = "团子小助手 · 完全权限"
+        elif self.search_mode:
+            base = "和团子聊天 · 联网搜索"
+        else:
+            base = "和团子聊天"
+        if self._overlap_active():
+            base += " · 重叠%s" % _OVERLAP_LABEL.get(self.overlap_mode, "")
+        return base
 
     def welcome_lines(self):
         if self.ai_mode == "counsel":
-            return ["团子：这里是我们的悄悄话时间……今天过得怎么样？",
-                    "（心理辅导模式：你说的每句话我都会记进心情日记，"
-                    "心情日记只存在你自己的电脑上）"]
-        if self.ai_mode == "study":
-            return ["团子：一起学习吧喵！想学什么、想练什么题？",
-                    "（学习模式：可以让我讲解概念 / 出题批改 / 做学习计划，"
-                    "问答会自动收进「我的学习笔记」）"]
-        if self.ai_mode == "social":
-            return ["团子：来啦～和同学、和人相处的事都能跟我说。",
-                    "（社交模式：不着急、不害怕、大胆、心细、脸皮厚——"
-                    "我会陪你练，也会帮你看懂复杂的人性；"
-                    "右键「社交小练习」每天练一小步）"]
-        if self.ai_mode == "power":
-            return ["团子：小助手上线喵～ 要开什么 App、找什么文件，尽管说！",
-                    "（权限模式：我可以帮你打开应用、看目录、读文本文件"
-                    "（比如邮件导出的 .txt/.eml 文本），"
-                    "每步操作都会在聊天里告诉你；"
-                    "出于安全，我只在你自己的用户目录里找文件）"]
-        if self.ai_key:
+            lines = ["团子：这里是我们的悄悄话时间……今天过得怎么样？",
+                     "（心理辅导模式：你说的每句话我都会记进心情日记，"
+                     "心情日记只存在你自己的电脑上）"]
+        elif self.ai_mode == "study":
+            lines = ["团子：一起学习吧喵！想学什么、想练什么题？",
+                     "（学习模式：可以让我讲解概念 / 出题批改 / 做学习计划，"
+                     "问答会自动收进「我的学习笔记」）"]
+        elif self.ai_mode == "social":
+            lines = ["团子：来啦～和同学、和人相处的事都能跟我说。",
+                     "（社交模式：不着急、不害怕、大胆、心细、脸皮厚——"
+                     "我会陪你练，也会帮你看懂复杂的人性；"
+                     "右键「社交小练习」每天练一小步）"]
+        elif self.ai_mode == "power":
+            lines = ["团子：小助手上线喵～ 要开什么 App、找什么文件，尽管说！",
+                     "（权限模式：我可以帮你打开应用、看目录、读文本文件"
+                     "（比如邮件导出的 .txt/.eml 文本），"
+                     "每步操作都会在聊天里告诉你；"
+                     "出于安全，我只在你自己的用户目录里找文件）"]
+        elif self.ai_key:
             if self.search_mode:
-                return ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
-                        "（联网搜索模式：复杂问题我会联网查证、带引用作答）"]
-            return ["团子：喵～ 来找我玩啦，想聊什么？"]
-        return ["团子：喵……我还没有 API Key，说话没力气。",
-                "把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！",
-                "也可以右键 →「设置」里填写。"]
+                lines = ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
+                         "（联网搜索模式：复杂问题我会联网查证、带引用作答）"]
+            else:
+                lines = ["团子：喵～ 来找我玩啦，想聊什么？"]
+        else:
+            lines = ["团子：喵……我还没有 API Key，说话没力气。",
+                     "把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！",
+                     "也可以右键 →「设置」里填写。"]
+        if self._overlap_active():
+            lines = lines + ["（重叠模式：同时开启了「%s」，"
+                             "两个模式会一起生效，气泡变紫啦）"
+                             % _OVERLAP_LABEL.get(self.overlap_mode, "")]
+        return lines
 
     def journal_lines(self, n=20):
         if not self.journal:
@@ -1848,7 +1887,8 @@ class PetCore:
         self.last_interact = time.time()
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
-        threading.Thread(target=self._ai_worker, args=(text, self.ai_mode),
+        threading.Thread(target=self._ai_worker,
+                         args=(text, self.ai_mode, self.overlap_mode),
                          daemon=True).start()
 
     def _set_api_key(self, raw) -> bool:
@@ -1887,6 +1927,8 @@ class PetCore:
         if mode == self.ai_mode:
             return
         self.ai_mode = mode
+        if self.overlap_mode == mode:
+            self.overlap_mode = ""     # v1.9.3：重叠第二模式不能等于主模式
         self.save_state()
         if mode == "chat":
             self.hint("切回聊天模式")
@@ -1917,6 +1959,28 @@ class PetCore:
             self._chat_bubble("联网查资料模式开啦～", 4.0)
         else:
             self.hint("搜索模式关啦")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def toggle_overlap(self):
+        """v1.9.3：重叠模式开关——循环选择第二个聊天模式，气泡变紫色。"""
+        try:
+            idx = _OVERLAP_ORDER.index(self.overlap_mode)
+        except ValueError:
+            idx = 0
+        for step in range(1, len(_OVERLAP_ORDER) + 1):
+            cand = _OVERLAP_ORDER[(idx + step) % len(_OVERLAP_ORDER)]
+            if cand and cand == self.ai_mode:
+                continue
+            self.overlap_mode = cand
+            break
+        self.save_state()
+        if self.overlap_mode:
+            self.hint("重叠模式：叠加「%s」" % _OVERLAP_LABEL[self.overlap_mode])
+            self._chat_bubble("「%s」叠上来啦，气泡变紫～"
+                              % _OVERLAP_LABEL[self.overlap_mode], 4.5)
+        else:
+            self.hint("重叠模式关啦")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
 
@@ -2097,11 +2161,18 @@ class PetCore:
         except Exception:
             pass
 
-    def _ai_worker(self, user_text, mode):
-        """后台线程：请求 DeepSeek，把结果交回主线程（Qt 定时器消化）。"""
+    def _ai_worker(self, user_text, mode, overlap=""):
+        """后台线程：请求 DeepSeek，把结果交回主线程（Qt 定时器消化）。
+
+        v1.9.3：overlap 为重叠的第二模式（search/study/social/counsel），
+        与主模式同时生效——合并提示词、沿用主模式上下文。
+        """
         try:
-            searching = (mode == "chat" and self.search_mode)
-            risk = (mode == "counsel" and _risk_hit(user_text))
+            ov = overlap if (overlap in ("search", "study", "social",
+                                         "counsel") and overlap != mode) else ""
+            searching = (mode == "chat" and self.search_mode) or ov == "search"
+            risk = ((mode == "counsel" or ov == "counsel")
+                    and _risk_hit(user_text))
             if mode == "counsel":
                 system = AI_COUNSEL_SYSTEM
                 if risk:
@@ -2125,6 +2196,14 @@ class PetCore:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 max_tokens = (220 if searching else CFG["ai_max_tokens"])
                 hist = self.ai_history
+            # v1.9.3：重叠模式把第二模式提示词并进来（search 已并入 searching）
+            if ov in ("study", "social", "counsel"):
+                secondary = {"study": AI_STUDY_SYSTEM,
+                             "social": AI_SOCIAL_SYSTEM,
+                             "counsel": AI_COUNSEL_SYSTEM}[ov]
+                system += ("\n\n（重叠模式：同时开启了「%s」，"
+                           "请把两种模式的要求融合起来一起满足。）\n%s"
+                           % (_OVERLAP_LABEL[ov], secondary))
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
             hist_cap = (int(CFG["study_history"]) if mode == "study"
@@ -2153,27 +2232,31 @@ class PetCore:
                                     web_search=searching)
         except Exception as e:
             ok, reply, actions = False, "错误:" + str(e)[:120], []
-        self.ai_pending.append((ok, reply, user_text, mode, actions))
+        self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
 
     def _ai_drain(self):
         """主线程消化后台线程返回的回复（不能跨线程碰 Qt 控件）。"""
         if not self.ai_pending:
             return
         items, self.ai_pending = self.ai_pending, []
-        for ok, reply, user_text, mode, actions in items:
+        for ok, reply, user_text, mode, ov, actions in items:
             self.ai_busy = False
             if ok and reply:
                 meta = {}
-                if mode == "counsel":
+                # v1.9.3：重叠模式里第二模式的功能也要生效（记日记/笔记）
+                do_journal = (mode == "counsel" or ov == "counsel")
+                do_study = (mode == "study" or ov == "study")
+                do_social = (mode == "social" or ov == "social")
+                if do_journal:
                     reply, meta = _parse_counsel_meta(reply)
                     if not reply:
                         reply = "我在听喵。"
                     if _risk_hit(user_text):
                         meta["risk"] = True
                     self._journal_add(user_text, reply, meta)
-                if mode == "study":
+                if do_study:
                     self._study_add(user_text, reply)
-                if mode == "social":
+                if do_social:
                     self._social_add(user_text, reply)
                 if mode == "counsel":
                     hist = self.ai_counsel_history
@@ -2206,7 +2289,8 @@ class PetCore:
                         self._chat_log("  %s %s" % ("✅" if aok else "⚠️", label))
                 self._chat_log("团子：" + reply)
                 self._chat_bubble(reply)
-                if mode == "counsel" and meta.get("risk"):
+                if (mode == "counsel" or ov == "counsel") \
+                        and meta.get("risk"):
                     self._chat_log("【安全提示】如果你正在经历严重难受或有伤害自己的"
                                    "念头，请立刻联系信任的人、专业机构，"
                                    "或拨打全国心理援助热线 12356；紧急危险请拨 110/120。")
@@ -2677,11 +2761,20 @@ class PetCore:
             changed = True
 
         ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
-        if ai_mode not in ("chat", "counsel", "study", "social"):
+        if ai_mode not in ("chat", "counsel", "study", "social", "power"):
             ai_mode = self.ai_mode
         if ai_mode != self.ai_mode:
             self.ai_mode = ai_mode
             self.state["ai_mode"] = ai_mode
+            changed = True
+        overlap_mode = str(values.get("overlap_mode", self.overlap_mode) or "")
+        if overlap_mode not in ("", "search", "study", "social", "counsel"):
+            overlap_mode = ""
+        if overlap_mode == ai_mode:
+            overlap_mode = ""
+        if overlap_mode != self.overlap_mode:
+            self.overlap_mode = overlap_mode
+            self.state["overlap_mode"] = overlap_mode
             changed = True
 
         if changed:
@@ -3314,8 +3407,10 @@ class PetCore:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 气泡（与 Windows 版一致）
-        if self.ai_mode == "counsel":
+        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 / 重叠淡紫 气泡（与 Windows 版一致）
+        if self._overlap_active():
+            bubble_rgb = (232, 218, 255)   # v1.9.3：重叠模式淡紫气泡
+        elif self.ai_mode == "counsel":
             bubble_rgb = (255, 240, 248)
         elif self.ai_mode == "study":
             bubble_rgb = (226, 246, 226)
@@ -3715,6 +3810,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     def toggle_search():
         core.toggle_search()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
+    def toggle_overlap():
+        core.toggle_overlap()
         if chat is not None:
             chat.setWindowTitle(core.chat_title())
 
@@ -4513,9 +4613,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mode_box.addItem("社交模式", "social")
             mode_box.addItem("权限模式", "power")
             mode_box.setCurrentIndex(
-                {"chat": 0, "counsel": 1, "study": 2, "social": 3}.get(
-                    core.ai_mode, 0))
+                {"chat": 0, "counsel": 1, "study": 2, "social": 3,
+                 "power": 4}.get(core.ai_mode, 0))
             ai_form.addRow("聊天模式", mode_box)
+            overlap_box = QComboBox()
+            overlap_box.addItem("关（只用一个模式）", "")
+            for k in ("search", "study", "social", "counsel"):
+                overlap_box.addItem(_OVERLAP_LABEL[k], k)
+            overlap_box.setCurrentIndex(max(
+                0, {"search": 1, "study": 2, "social": 3,
+                    "counsel": 4}.get(core.overlap_mode, 0)))
+            ai_form.addRow("重叠模式（v1.9.3，气泡变紫）", overlap_box)
             outer.addWidget(ai_group)
 
             visit_group = QGroupBox("串门")
@@ -4581,6 +4689,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "auto_walk": walk_check.isChecked(),
                     "eco_mode": eco_check.isChecked(),
                     "ai_mode": mode_box.currentData(),
+                    "overlap_mode": overlap_box.currentData(),
                     "allow_visit": allow_check.isChecked(),
                 })
                 # AI Key 单独保存（留空表示沿用旧 Key）
@@ -5010,6 +5119,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_search.setChecked(core.search_mode)
             act_search.triggered.connect(toggle_search)
             m.addAction(act_search)
+
+            act_overlap = QAction("重叠模式", m)
+            act_overlap.setCheckable(True)
+            act_overlap.setChecked(core._overlap_active())
+            act_overlap.triggered.connect(toggle_overlap)
+            m.addAction(act_overlap)
 
             act_journal = QAction("看心情日记", m)
             act_journal.triggered.connect(show_journal)
@@ -5499,6 +5614,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                  toggle_power, True),
                 ("搜索模式：" + self._on_off(core.search_mode),
                  toggle_search, True),
+                ("重叠模式：" + (_OVERLAP_LABEL.get(core.overlap_mode, "") or "关"),
+                 toggle_overlap, True),
                 ("画礼物", open_draw, False),
                 ("礼物舱", open_gallery, False),
                 (focus_text, self._toggle_focus, True),
@@ -6237,13 +6354,13 @@ def selftest():
     f7.save(os.path.join(out, "mac_test_skin.png"))
     core.set_skin("原色")
 
-    # 全部预设毛色（14 + 4 + 12 + 10 节日限定 + 5 自然系；调色拉开相近色）都能上色，且互不重复
+    # 全部预设毛色（14 + 4 + 12 + 10 节日限定 + 15 新色；调色拉开相近色）都能上色，且互不重复
     skin_tints = set()
     for skin_name in SKINS:
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 55
+    assert len(SKINS) == 60
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -6543,7 +6660,7 @@ def selftest():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 37 新)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
 

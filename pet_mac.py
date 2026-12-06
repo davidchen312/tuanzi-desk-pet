@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.8.1
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.8.2
 =============================================================
-  玩法（v1.8.1 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
+  玩法（v1.8.2 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
      打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
      社交 / 联网搜索 / 心理辅导升级，一句话：两条分支合体啦）
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
@@ -22,7 +22,7 @@
     · 每日签到领小鱼干，可以把小鱼干当零食喂给团子
     · 专注番茄钟：15/25/45 分钟，专注时不叫饿，完成后奖励小鱼干
     · 喝水提醒：白天间隔一段时间提醒喝水，也可以自己记一杯
-    · 换皮肤 / 改名：四十种毛色随时换，叫什么都由你决定
+    · 换皮肤 / 改名：四十五种毛色随时换，叫什么都由你决定
     · 设置窗口：名字、皮肤、作息、喝水、AI、串门、散步和省电都能调
     · 透明区域点击穿透：只有猫身上的像素会拦住鼠标
     · 散步 / 甩飞：会自己溜达，也可以按住拖快一点把它甩出去
@@ -158,7 +158,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.8.2"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -248,6 +248,12 @@ SKINS = {
     "端午青": (0.45, 1.05, 0.80),
     "冬至蓝": (0.70, 0.95, 1.30),
     "跨年银": (1.00, 1.04, 1.28),
+    # v1.8.2 新增：五款自然系毛色
+    "森林绿": (0.42, 0.78, 0.40),
+    "牛仔蓝": (0.45, 0.58, 0.85),
+    "蜂蜜黄": (1.30, 0.80, 0.10),
+    "丁香紫": (0.98, 0.80, 1.12),
+    "鼠尾草绿": (0.82, 0.84, 0.60),
 }
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
@@ -5674,13 +5680,13 @@ def selftest():
     f7.save(os.path.join(out, "mac_test_skin.png"))
     core.set_skin("原色")
 
-    # v1.8.1：全部预设毛色（14 + 4 + 12 + 10 节日限定；调色拉开相近色）都能上色，且互不重复
+    # v1.8.2：全部预设毛色（14 + 4 + 12 + 10 节日限定 + 5 自然系；调色拉开相近色）都能上色，且互不重复
     skin_tints = set()
     for skin_name in SKINS:
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 18
+    assert len(SKINS) == 45
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -5980,7 +5986,7 @@ def selftest():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  v1.8.1 checks: %d skins OK (14 + 4 本地 + 22 新)" % len(SKINS))
+    print("  v1.8.2 checks: %d skins OK (14 + 4 本地 + 27 新)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
 

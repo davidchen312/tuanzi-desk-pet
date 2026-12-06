@@ -12,6 +12,8 @@ dist/
 *.spec
 *.dmg
 *.zip
+!dist/
+!dist/团子桌宠-多皮肤版.zip
 *.textClipping
 
 # IDE / 编辑器

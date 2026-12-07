@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.9.3
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.10.0
 =============================================================
   玩法（v1.9.3 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
      打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
@@ -33,6 +33,12 @@
     · 礼物：给团子画一张画，本地识别形状并收进礼物舱
     · 串门：局域网自动发现邻居；也能用暗号跨城市拜访好友
     · 随机小动作：静置时会自顾自眨眼、伸懒腰、左右张望
+    · 表情包导出（v1.10.0）：一键把当前状态存成带白边和台词的 PNG
+    · 主动开口（v1.10.0）：不用点它也主动说话——早安问候、久坐催促、
+      周五夜里的关心；睡觉和专注时不会打扰你
+    · 自制皮肤（v1.10.0）：把任意图片导入当猫的皮肤，跨重启保留
+    · 月度陪伴报告（v1.10.0）：一个月的陪伴数据画成一张可分享的卡片
+    · 房间小游戏（v1.10.0）：暗号房间内可玩赛跑 / 接鱼干，实时联机
     · 饱食度、心情、统计、位置、AI 模式、串门设置自动存档
 
   运行（源码）
@@ -70,6 +76,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import pet_gift            # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net             # v1.5/1.6：串门（局域网发现 + 暗号房间）
+import pet_extra           # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
 # =============================================================
 #  可调参数
@@ -100,6 +107,10 @@ CFG = {
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
     "idle_max": 7.0,
+    # —— v1.10.0 主动开口 ——
+    "proactive_enabled": True,  # 不用点它也主动说话
+    "proactive_min_gap": 600.0,  # 两次主动开口之间的最小间隔（秒）
+    "proactive_start_gap": 600.0,  # 启动后多久才允许第一次主动说话
     # —— v1.3 零食 / 签到 ——
     "snack_value": 8,         # 一根小鱼干 +8 饱食度（不替代正餐）
     "checkin_snacks": 3,      # 每日签到送 3 根小鱼干
@@ -164,7 +175,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.9.3"
+APP_VERSION = "1.10.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -1121,6 +1132,9 @@ class PetCore:
         self.night_mode = self._safe_bool(
             self.state.get("night_mode", CFG["night_mode"]),
             bool(CFG["night_mode"]))
+        # v1.10.0：自制皮肤表要在读 skin 之前加载，
+        # 否则重启后自定义皮肤名会被当成非法值退回「原色」
+        self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
         self.skin = self._clean_skin(self.state.get("skin", "原色"))
         self.first_seen = self._first_seen()
 
@@ -1256,6 +1270,7 @@ class PetCore:
             ("mqtt_status", s))
         self.nm.on_net_error = lambda m: self.net_pending.append(
             ("net_error", m))
+        self.nm.on_game_msg = lambda m: self.game_pending.append(m)
         if self.net_enabled:
             self.nm.start()
             if self.net_room:
@@ -1301,6 +1316,28 @@ class PetCore:
         self.state["allow_visit"] = self.allow_visit
         self.state["pet_color"] = list(self.pet_color)
         self.state["net_room"] = self.net_room
+
+        # —— v1.10.0 主动开口 ——
+        self.proactive_enabled = self._safe_bool(
+            self.state.get("proactive_enabled", CFG["proactive_enabled"]),
+            bool(CFG["proactive_enabled"]))
+        self.proactive_used = {}          # {规则id: 上次说话时间}
+        saved_pu = self.state.get("proactive_used")
+        if isinstance(saved_pu, dict):
+            for k, v in saved_pu.items():
+                try:
+                    self.proactive_used[str(k)] = float(v)
+                except Exception:
+                    continue
+        self.proactive_at = time.time() + CFG["proactive_start_gap"]
+        self.proactive_last = 0.0
+
+        # —— v1.10.0 自制皮肤 ——
+        self.custom_skin = ""             # 当前用的自制皮肤名（空=用内置）
+
+        # —— v1.10.0 房间小游戏 ——
+        self.game = None                  # pet_extra.RoomGame
+        self.game_pending = []            # 来自网络层的游戏消息
 
         self.hop = 0.0
         self.hop_vel = 0.0
@@ -1449,9 +1486,15 @@ class PetCore:
     def water_interval_s(self) -> float:
         return max(1, int(self.water_interval_min)) * 60.0
 
-    @staticmethod
-    def _clean_skin(value) -> str:
-        return value if isinstance(value, str) and value in SKINS else "原色"
+    def _clean_skin(self, value) -> str:
+        """内置皮肤名或自制皮肤名都算合法。"""
+        if not isinstance(value, str) or not value:
+            return "原色"
+        if value in SKINS:
+            return value
+        if value in (getattr(self, "custom_skins", None) or {}):
+            return value
+        return "原色"
 
     @staticmethod
     def _clean_date(value) -> str:
@@ -1536,6 +1579,10 @@ class PetCore:
                 "allow_visit": bool(self.allow_visit),
                 "pet_color": list(self.pet_color),
                 "net_room": self.net_room,
+                # v1.10.0：主动开口 / 自制皮肤
+                "proactive_enabled": self.proactive_enabled,
+                "proactive_used": {k: float(v) for k, v
+                                   in self.proactive_used.items()},
             })
             if x is not None:
                 data["x"], data["y"] = int(x), int(y)
@@ -1837,10 +1884,66 @@ class PetCore:
         self.state["skin"] = skin
         self._tint_cache.clear()
         self._sprite_cache.clear()
+        # v1.10.0：自制皮肤是一张自己的图片，得把底图换掉，
+        # 不能只靠染色倍率（内置皮肤才是倍率）
+        if skin in (getattr(self, "custom_skins", None) or {}):
+            self._apply_custom_sprite(skin)
+        else:
+            self.custom_skin = ""
+            self._prepare_sprite()
         self.last_interact = time.time()
         self.hint("换上了「%s」皮肤～" % skin)
         for _ in range(4):
             self._spawn_heart()
+        self.save_state()
+        return True
+
+    def _apply_custom_sprite(self, skin: str) -> bool:
+        """把自制皮肤图片当成猫的底图（自带尺寸/锐化处理）。"""
+        path = (getattr(self, "custom_skins", None) or {}).get(skin)
+        if not path or not os.path.isfile(path):
+            return False
+        try:
+            raw = Image.open(path).convert("RGBA")
+        except Exception:
+            return False
+        bbox = raw.getbbox() or (0, 0, raw.width, raw.height)
+        raw = raw.crop(bbox)
+        self.sh = sc(CFG["sprite_h"])
+        ratio = self.sh / max(1, raw.height)
+        self.sw = max(8, int(round(raw.width * ratio)))
+        self.base = raw.resize((self.sw, self.sh), Image.LANCZOS)
+        try:
+            self.base = self.base.filter(
+                ImageFilter.UnsharpMask(radius=1.2, percent=58, threshold=2))
+        except Exception:
+            pass
+        self.win_w = self.sw + sc(96)
+        self.win_h = self.sh + self.jump_h + sc(34) + sc(120)
+        self.floor_y = self.win_h - sc(34)
+        self._tint_cache.clear()
+        self._sprite_cache.clear()
+        self.custom_skin = skin
+        return True
+
+    def import_skin(self, src_path: str) -> tuple:
+        """导入一张图片当新皮肤；成功返回 (True, 名字)。"""
+        ok, name = pet_extra.import_custom_skin(src_path, DATA_DIR)
+        if not ok:
+            return False, name
+        self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+        self.set_skin(name)
+        self.save_state()
+        return True, name
+
+    def delete_skin(self, name: str) -> bool:
+        """删掉一个自制皮肤。"""
+        if name not in (getattr(self, "custom_skins", None) or {}):
+            return False
+        pet_extra.delete_custom_skin(name, DATA_DIR)
+        self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+        if self.skin == name:
+            self.set_skin("原色")
         self.save_state()
         return True
 
@@ -2707,6 +2810,115 @@ class PetCore:
             return start <= t < end
         return t >= start or t < end
 
+    # ---------------- v1.10.0 房间小游戏 ----------------
+    def _game_self_id(self) -> str:
+        """本机在游戏里的唯一 id（和 MQTT pet_id 一致更好对齐）。"""
+        try:
+            if self.nm and self.nm.mqtt:
+                return self.nm.mqtt.pet_id
+        except Exception:
+            pass
+        return "local-%d" % os.getpid()
+
+    def start_game(self, game_type: str) -> bool:
+        """开始一局房间小游戏（赛跑 / 接鱼干）。"""
+        if game_type not in pet_extra.GAME_TYPES:
+            return False
+        self.game = pet_extra.RoomGame(
+            game_type, self._game_self_id(), self.name, self.pet_color)
+        self.game.start(time.time())
+        # 房间里有其他人就一并拉进来
+        for p in (self.net_peers or []):
+            pid = str(p.get("mqtt_id") or p.get("ip") or "")
+            if pid:
+                self.game.add_player(pid, str(p.get("name", "团子")),
+                                     tuple(p.get("color", (255, 150, 90))))
+        self._game_send(self.game.start_msg())
+        self._game_send(self.game.join_msg())
+        self.hint("游戏开始！%s" % ("点一下冲刺！" if game_type == "race"
+                                   else "左右移动接鱼干！"))
+        return True
+
+    def _game_send(self, msg: dict):
+        """把游戏消息发到房间（不在线时静默失败）。"""
+        try:
+            self.nm.send_game(msg)
+        except Exception:
+            pass
+
+    def game_action(self, action: str, **kw):
+        """玩家操作：boost（赛跑冲刺）/ move（接鱼干移动）。
+
+        返回 True 表示操作生效（用于界面反馈）。
+        """
+        if not self.game:
+            return False
+        now = time.time()
+        if action == "boost":
+            if self.game.boost(now):
+                self._game_send({"t": "game_act", "g": self.game.type,
+                                 "id": self.game.self_id, "a": "boost"})
+                return True
+            return False
+        if action == "move":
+            self.game.move(kw.get("x", 0.5))
+            self._game_send({"t": "game_act", "g": self.game.type,
+                             "id": self.game.self_id, "a": "move",
+                             "x": round(float(kw.get("x", 0.5)), 3)})
+            return True
+        return False
+
+    def _game_drain(self):
+        """处理网络层收到的游戏消息。"""
+        if not self.game_pending:
+            return
+        items, self.game_pending = self.game_pending, []
+        for m in items:
+            try:
+                gt = str(m.get("g") or "")
+                if m.get("t") == "game_join":
+                    if not self.game:
+                        continue
+                    if gt and gt != self.game.type:
+                        continue
+                    self.game.add_player(str(m.get("id", "")),
+                                         str(m.get("name", "团子")),
+                                         tuple(m.get("color", (255, 150, 90))))
+                elif m.get("t") == "game_start":
+                    if self.game and self.game.type != gt:
+                        continue
+                    if not self.game:
+                        self.game = pet_extra.RoomGame(
+                            gt or "race", self._game_self_id(),
+                            self.name, self.pet_color)
+                        self.game.start(time.time())
+                    self.game.apply_remote(m)
+                elif m.get("t") == "game_state":
+                    if self.game:
+                        self.game.apply_remote(m)
+                elif m.get("t") == "game_act":
+                    # game_act 已由 RoomGame.apply_remote 统一处理
+                    if not self.game:
+                        continue
+                    self.game.apply_remote(m)
+            except Exception:
+                continue
+
+    def _update_game(self, dt: float, now: float):
+        """推进游戏并同步状态给房间。"""
+        if not self.game:
+            return
+        self.game.update(now, dt)
+        # 每 0.4 秒广播一次状态，够流畅也不会刷爆房间
+        if now - getattr(self, "_game_last_send", 0) >= 0.4:
+            self._game_last_send = now
+            self._game_send(self.game.state())
+
+    def stop_game(self):
+        if self.game:
+            self.game.stop()
+        self.game = None
+
     def _update_water(self, now: float):
         if not self.water_reminder:
             return
@@ -2723,6 +2935,123 @@ class PetCore:
             self._water_next = now + 5 * 60.0
             return
         self.hint("该喝水啦～ 团子提醒你")
+
+    # ---------------- v1.10.0 主动开口 ----------------
+    def _proactive_ctx(self, now: float) -> dict:
+        """组装判断「现在该不该主动说话」所需的上下文。"""
+        lt = time.localtime(now)
+        try:
+            absent = max(0.0, now - float(self.state.get("saved_at", now)))
+        except Exception:
+            absent = 0.0
+        return {
+            "now": now,
+            "hour": lt.tm_hour,
+            "weekday": lt.tm_wday,
+            "idle_seconds": max(0.0, now - self.last_interact),
+            "absent_seconds": absent,
+            "hungry": self.satiety < CFG["hungry_threshold"],
+            "asleep": self.asleep,
+            "focus_active": self.focus_active(),
+            "days_together": self.days_together(),
+        }
+
+    def _update_proactive(self, now: float):
+        """定时检查要不要主动冒一句话。"""
+        if not self.proactive_enabled:
+            return
+        if now < self.proactive_at:
+            return
+        # 正在显示别的气泡 / 提示 / 正在弹跳时不插话
+        if now < self.hint_until or now < self.mood_bubble_until:
+            return
+        if now < self.chat_bubble_until or self.ai_busy:
+            return
+        if self.hop > 0 or self.petting or self.flinging:
+            return
+        # 两次主动开口之间至少隔 CFG["proactive_min_gap"]
+        if now - self.proactive_last < CFG["proactive_min_gap"]:
+            self.proactive_at = self.proactive_last + CFG["proactive_min_gap"]
+            return
+
+        ctx = self._proactive_ctx(now)
+        line = pet_extra.pick_proactive_line(ctx, self.proactive_used)
+        if not line:
+            # 没命中规则：过 10 分钟再看看
+            self.proactive_at = now + 600.0
+            return
+
+        self.proactive_last = now
+        self.proactive_used[ctx.get("rule_id", "")] = now
+        self.proactive_at = now + CFG["proactive_min_gap"]
+        # 用气泡显示，气泡比 hint 更像「说话」
+        self.chat_bubble_text = line
+        self.chat_bubble_until = now + 5.0
+
+    def set_proactive(self, enabled: bool):
+        """开关主动开口。"""
+        self.proactive_enabled = bool(enabled)
+        self.state["proactive_enabled"] = self.proactive_enabled
+        if self.proactive_enabled:
+            self.proactive_at = time.time() + CFG["proactive_min_gap"]
+        self.save_state()
+        return self.proactive_enabled
+
+    # ---------------- v1.10.0 表情包导出 ----------------
+    def export_sticker(self) -> tuple:
+        """把当前状态导成一张表情包 PNG。
+
+        返回 (ok, 路径或错误信息)。
+        """
+        try:
+            cat = self._sprite(1.0, 1.0, (1.0, 1.0, 1.0))
+        except Exception:
+            return False, "截取当前画面失败"
+        chat = ""
+        if time.time() < self.chat_bubble_until:
+            chat = self.chat_bubble_text or ""
+        elif time.time() < self.mood_bubble_until:
+            chat = self.mood_bubble_text or ""
+        caption = pet_extra.sticker_caption({
+            "mood": self.mood,
+            "chat": chat,
+            "asleep": self.asleep,
+            "hungry": self.satiety < CFG["hungry_threshold"],
+            "petting": self.petting,
+            "hopping": self.hop > 0,
+            "walking": self.walking,
+            "guest": bool(self.guest),
+        })
+        try:
+            card = pet_extra.make_sticker(cat, caption, size=sc(320))
+        except Exception as e:
+            return False, "合成表情包失败：%s" % e
+        path = os.path.join(pet_extra.sticker_dir(),
+                            pet_extra.sticker_filename(self.name))
+        if pet_extra.save_png(card, path):
+            return True, path
+        return False, "保存失败，请检查图片目录权限"
+
+    # ---------------- v1.10.0 月度陪伴报告 ----------------
+    def month_report(self) -> dict:
+        return pet_extra.collect_month_data(
+            self.journal, self.stats, self.days_together(),
+            self.name, self.skin)
+
+    def export_month_card(self) -> tuple:
+        """生成月报卡片 PNG，返回 (ok, 路径或错误)。"""
+        try:
+            data = self.month_report()
+            card = pet_extra.render_month_card(data, width=sc(640))
+        except Exception as e:
+            return False, "生成月报失败：%s" % e
+        out_dir = os.path.join(os.path.expanduser("~"), "Pictures",
+                               "团子陪伴报告")
+        path = os.path.join(out_dir, "陪伴报告-%s.png"
+                            % time.strftime("%Y%m%d"))
+        if pet_extra.save_png(card, path):
+            return True, path
+        return False, "保存失败，请检查图片目录权限"
 
     def drink_water(self) -> bool:
         now = time.time()
@@ -3185,6 +3514,13 @@ class PetCore:
             self.mood_bubble_at = now + random.uniform(
                 CFG["mood_bubble_min"], CFG["mood_bubble_max"])
 
+        # —— v1.10.0 房间小游戏 ——
+        self._game_drain()
+        self._update_game(dt, now)
+
+        # —— v1.10.0 主动开口：不用点它也会自己说话 ——
+        self._update_proactive(now)
+
         if self.hop > 0 or self.hop_vel > 0:
             self.hop_vel -= 2600.0 * dt
             self.hop += self.hop_vel * dt
@@ -3215,8 +3551,12 @@ class PetCore:
         否则会把预览色再乘一遍当前皮肤色导致偏色。
         """
         if not skinless:
-            sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
-            rm, gm, bm = rm * sr, gm * sg, bm * sb
+            # v1.10.0：自制皮肤自带颜色，不再叠加内置皮肤倍率
+            if self.skin not in SKINS:
+                pass          # 保持传入的心情倍率原样
+            else:
+                sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
+                rm, gm, bm = rm * sr, gm * sg, bm * sb
         if abs(rm - 1) < 0.001 and abs(gm - 1) < 0.001 and abs(bm - 1) < 0.001:
             return self.base
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
@@ -5105,6 +5445,156 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             core.set_skin(skin)
             self.update_tray()
 
+        # ---------- v1.10.0 新功能 ----------
+        def import_skin(self):
+            """从本地图片导入自制皮肤。"""
+            from PyQt6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getOpenFileName(
+                self, "选一张图片当团子的新皮肤", os.path.expanduser("~"),
+                "图片 (*.png *.jpg *.jpeg *.bmp *.webp *.gif)")
+            if not path:
+                return
+            ok, name = core.import_skin(path)
+            if ok:
+                self.hint_safe("换上了自制皮肤「%s」！" % name)
+                self.update_tray()
+            else:
+                self.hint_safe("导入失败：%s" % name)
+
+        def delete_skin(self, name):
+            if core.delete_skin(name):
+                self.hint_safe("已删除自制皮肤「%s」" % name)
+                self.update_tray()
+            else:
+                self.hint_safe("删除失败")
+
+        def hint_safe(self, text):
+            """提示文字（不依赖猫是否可见）。"""
+            try:
+                core.hint(text)
+            except Exception:
+                pass
+
+        def export_sticker(self):
+            """导出当前状态为表情包 PNG。"""
+            ok, path = core.export_sticker()
+            if not ok:
+                self.hint_safe(str(path))
+                return
+            self.hint_safe("表情包存好啦：%s" % os.path.basename(path))
+            self._reveal_file(path)
+
+        def _reveal_file(self, path):
+            """在文件管理器里定位到导出的文件。"""
+            try:
+                if sys.platform == "darwin":
+                    os.system('open -R "%s"' % path)
+                elif os.name == "nt":
+                    os.startfile(os.path.dirname(path))
+                else:
+                    os.system('xdg-open "%s"' % os.path.dirname(path))
+            except Exception:
+                pass
+
+        def toggle_proactive(self):
+            new = core.set_proactive(not core.proactive_enabled)
+            self.hint_safe("主动开口：%s" % ("开" if new else "关"))
+            self.update_tray()
+
+        def show_month_report(self):
+            """弹出月度陪伴报告（文本 + 卡片预览）。"""
+            from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton
+            data = core.month_report()
+            lines = pet_extra.month_report_lines(data)
+            dlg = QDialog(self)
+            dlg.setWindowTitle("月度陪伴报告")
+            dlg.setMinimumWidth(420)
+            lay = QVBoxLayout(dlg)
+            for line in lines:
+                lab = QLabel(line)
+                lab.setWordWrap(True)
+                lay.addWidget(lab)
+            row = QHBoxLayout()
+            btn_save = QPushButton("生成卡片图片…")
+            btn_save.clicked.connect(self.export_month_card)
+            row.addWidget(btn_save)
+            btn_close = QPushButton("关闭")
+            btn_close.clicked.connect(dlg.accept)
+            row.addWidget(btn_close)
+            lay.addLayout(row)
+            dlg.exec()
+
+        def export_month_card(self):
+            ok, path = core.export_month_card()
+            if not ok:
+                self.hint_safe(str(path))
+                return
+            self.hint_safe("月报卡片存好啦：%s" % os.path.basename(path))
+            self._reveal_file(path)
+
+        def start_game(self, game_type):
+            """开一局房间小游戏。"""
+            if not core.net_room:
+                core.hint("先在「串门」里加入暗号房间才能联机玩～")
+                return
+            if not core.start_game(game_type):
+                core.hint("游戏启动失败")
+                return
+            self.show_game_window()
+
+        def stop_game(self):
+            core.stop_game()
+            try:
+                self._game_win.close()
+            except Exception:
+                pass
+
+        def show_game_window(self):
+            """打开游戏窗口（独立小窗，实时刷新）。"""
+            from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
+            from PyQt6.QtCore import QTimer, Qt
+            win = QWidget()
+            win.setWindowTitle("团子房间小游戏")
+            win.setWindowFlags(Qt.WindowType.Window)
+            lay = QVBoxLayout(win)
+            label = QLabel()
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(label)
+
+            state = {"x": 0.5}
+
+            def refresh():
+                if not core.game:
+                    win.close()
+                    return
+                img = pet_extra.draw_game_scene(
+                    core.game, 560, 320,
+                    cat_img=core._sprite(1, 1, (1, 1, 1)),
+                    self_id=core.game.self_id)
+                qimg = QImage(img.tobytes("raw", "RGBA"),
+                              img.width, img.height, img.width * 4,
+                              QImage.Format.Format_RGBA8888).copy()
+                label.setPixmap(QPixmap.fromImage(qimg))
+                if core.game.type == "race" and core.game.active:
+                    core.game_action("boost")
+
+            timer = QTimer(win)
+            timer.timeout.connect(refresh)
+            timer.start(100)
+
+            def on_click(e):
+                if core.game and core.game.type == "catch":
+                    pos = label.geometry().width()
+                    x = max(0.0, min(1.0, e.position().x() / max(1, pos)))
+                    state["x"] = x
+                    core.game_action("move", x=x)
+
+            label.mousePressEvent = on_click
+            win._timer = timer
+            self._game_win = win
+            win.show()
+            win.setFixedSize(580, 380)
+
         def do_start_focus(self, minutes):
             if not self.isVisible():
                 self.show_pet()
@@ -5423,9 +5913,61 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     lambda checked=False, name=skin_name: self.apply_skin(name))
                 skin_menu.addAction(act_skin)
 
+            # —— v1.10.0：自制皮肤 ——
+            if core.custom_skins:
+                skin_menu.addSeparator()
+                for cname in sorted(core.custom_skins):
+                    act_cs = QAction(cname, skin_menu)
+                    act_cs.setCheckable(True)
+                    act_cs.setChecked(core.skin == cname)
+                    act_cs.triggered.connect(
+                        lambda checked=False, n=cname: self.apply_skin(n))
+                    skin_menu.addAction(act_cs)
+                    act_csd = QAction("删除「%s」" % cname, skin_menu)
+                    act_csd.triggered.connect(
+                        lambda checked=False, n=cname: self.delete_skin(n))
+                    skin_menu.addAction(act_csd)
+            skin_menu.addSeparator()
+            act_import = QAction("导入自制皮肤…", skin_menu)
+            act_import.triggered.connect(self.import_skin)
+            skin_menu.addAction(act_import)
+
             act_rename = QAction("给团子改名…", m)
             act_rename.triggered.connect(self.do_rename)
             m.addAction(act_rename)
+
+            # —— v1.10.0：表情包 / 主动开口 / 月报 / 小游戏 ——
+            act_sticker = QAction("导出表情包…", m)
+            act_sticker.triggered.connect(self.export_sticker)
+            m.addAction(act_sticker)
+
+            act_proactive = QAction("主动开口：%s" % (
+                "开" if core.proactive_enabled else "关"), m)
+            act_proactive.setCheckable(True)
+            act_proactive.setChecked(core.proactive_enabled)
+            act_proactive.triggered.connect(
+                lambda checked=False: self.toggle_proactive())
+            m.addAction(act_proactive)
+
+            act_month = QAction("月度陪伴报告…", m)
+            act_month.triggered.connect(self.show_month_report)
+            m.addAction(act_month)
+
+            game_menu = m.addMenu("房间小游戏")
+            act_grace = QAction("赛跑（30 秒）", game_menu)
+            act_grace.triggered.connect(lambda: self.start_game("race"))
+            game_menu.addAction(act_grace)
+            act_gcatch = QAction("接鱼干（30 秒）", game_menu)
+            act_gcatch.triggered.connect(lambda: self.start_game("catch"))
+            game_menu.addAction(act_gcatch)
+            game_menu.addSeparator()
+            act_gstop = QAction("结束游戏", game_menu)
+            act_gstop.triggered.connect(self.stop_game)
+            game_menu.addAction(act_gstop)
+            if not core.net_room:
+                game_hint = QAction("（先加入暗号房间才能联机）", game_menu)
+                game_hint.setEnabled(False)
+                game_menu.addAction(game_hint)
 
             act_settings = QAction("设置…", m)
             act_settings.triggered.connect(self.open_settings)
@@ -6822,6 +7364,90 @@ def selftest():
     core.asleep = True
     assert core.target_fps() == CFG["fps_sleep"]
 
+    # —— v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏 ——
+    # 表情包导出：合成 + 落盘
+    core.hint_until = 0.0
+    core.chat_bubble_text = "今天也要加油哦"
+    core.chat_bubble_until = time.time() + 5
+    ok, sticker_path = core.export_sticker()
+    assert ok and os.path.exists(sticker_path), sticker_path
+    assert sticker_path.endswith(".png")
+    f_sticker = Image.open(sticker_path)
+    assert f_sticker.width == f_sticker.height      # 正方形卡片
+
+    # 主动开口：把时间拨到早上 9 点，应命中 morning 规则
+    core.proactive_enabled = True
+    core.proactive_at = 0.0
+    core.proactive_last = 0.0
+    core.proactive_used = {}
+    core.chat_bubble_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.last_interact = time.time()
+    core.asleep = False
+    core.focus_end = 0.0
+    nine_am = datetime.datetime.combine(
+        datetime.date.today(), datetime.time(9, 0)).timestamp()
+    core._update_proactive(nine_am)
+    assert core.chat_bubble_text, "主动开口应该冒出一句话"
+    assert core.chat_bubble_until > nine_am
+
+    # 主动开口：关闭后不该再说新话（已有气泡不算）
+    core.set_proactive(False)
+    core.proactive_at = 0.0
+    core.chat_bubble_text = ""
+    core.chat_bubble_until = 0.0
+    core._update_proactive(nine_am)
+    assert not core.chat_bubble_text, "关闭主动开口后不应再冒话"
+    core.set_proactive(True)
+
+    # 自制皮肤：导入一张图 → 能选到 → 渲染 → 删除
+    import tempfile as _tf
+    tmp_skin_dir = _tf.mkdtemp(prefix="deskcat_skin_")
+    tmp_png = os.path.join(tmp_skin_dir, "src.png")
+    _img = Image.new("RGBA", (160, 160), (0, 0, 0, 0))
+    from PIL import ImageDraw as _ID
+    _ID.Draw(_img).ellipse([20, 20, 140, 140], fill=(90, 200, 170, 255))
+    _img.save(tmp_png)
+    ok, new_skin = core.import_skin(tmp_png)
+    assert ok, new_skin
+    assert new_skin in core.custom_skins
+    assert core.skin == new_skin
+    assert core.custom_skin == new_skin
+    f_cskin = core.render()
+    f_cskin.save(os.path.join(out, "mac_test_custom_skin.png"))
+    # 换回内置皮肤后，自制皮肤应从当前皮肤列表里退下
+    core.set_skin("原色")
+    assert core.custom_skin == ""
+    assert core.delete_skin(new_skin)
+    assert new_skin not in core.custom_skins
+
+    # 月度陪伴报告：数据 + 卡片
+    core.journal = [{"t": time.time() - i * 3600, "mood": 70 + i,
+                     "tags": ["考试"]} for i in range(5)]
+    data = core.month_report()
+    assert data["month_chats"] == 5
+    card = pet_extra.render_month_card(data, width=320)
+    assert card.width >= 320        # 有最小宽度保护，太小会糊
+    card.save(os.path.join(out, "mac_test_month.png"))
+
+    # 房间小游戏：赛跑 + 接鱼干的状态机
+    core.start_game("race")
+    assert core.game is not None and core.game.type == "race"
+    t0 = time.time()
+    for i in range(30):
+        core._update_game(0.05, t0 + i * 0.05)
+    assert core.game.players[core.game.self_id]["dist"] > 0
+    assert core.game_action("boost")
+    f_game = pet_extra.draw_game_scene(core.game, 480, 280,
+                                       cat_img=core._sprite(1, 1, (1, 1, 1)),
+                                       self_id=core.game.self_id)
+    f_game.save(os.path.join(out, "mac_test_game_race.png"))
+    core.stop_game()
+    core.start_game("catch")
+    core.game_action("move", x=0.4)
+    assert abs(core.game.players[core.game.self_id]["x"] - 0.4) < 0.01
+    core.stop_game()
+
     print("selftest OK ->",
           f1.size, "16 frames saved to", out)
     print("  core checks: focus / checkin / snack / water / rename OK")
@@ -6831,6 +7457,8 @@ def selftest():
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")
+    print("  v1.10.0 checks: sticker / proactive / custom skin /"
+          " month report / room game OK")
 
 
 def _write_reset_state():

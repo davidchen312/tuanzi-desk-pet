@@ -318,6 +318,17 @@ SKINS = {
     "白桃乌龙": (1.45, 1.08, 0.85),
     "黑巧": (0.44, 0.34, 0.29),
     "石榴红": (1.23, 0.2, 0.52),
+    # 第三批扩展：新增 10 款，已做近似色去重（与任意皮肤最小距离 ≥ 0.20）
+    "珍珠粉": (1.41, 1.15, 1.23),
+    "青提": (0.9, 1.4, 0.85),
+    "燕麦": (1.03, 0.99, 0.64),
+    "铁灰": (0.39, 0.44, 0.49),
+    "胭脂": (1.11, 0.5, 0.63),
+    "孔雀蓝": (0.32, 0.96, 1.29),
+    "南瓜色": (1.27, 0.7, 0.36),
+    "梅子": (0.74, 0.27, 0.8),
+    "豆沙": (0.97, 0.55, 0.79),
+    "象牙": (1.45, 1.45, 1.44),
 }
 
 # v2.0 本地模式：沿用团子人设，说明自己跑在本机 Ollama 上
@@ -6496,7 +6507,7 @@ def selftest():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 98
+    assert len(SKINS) == 108
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -6804,7 +6815,7 @@ def selftest():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 38 扩展)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 48 扩展)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")

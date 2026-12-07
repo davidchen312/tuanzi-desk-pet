@@ -129,7 +129,7 @@ CFG = {
     "ai_model": "deepseek-chat",
     # —— v2.0 本地模式（Ollama，OpenAI 兼容接口）——
     "local_base_url": "http://127.0.0.1:11434/v1",
-    "local_model": "qwen2.5:3b",
+    "local_model": "qwen2.5:0.5b",
     "local_max_tokens": 220,
     "ai_base_url": "https://api.deepseek.com",
     "ai_temperature": 0.9,

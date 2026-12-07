@@ -80,9 +80,9 @@ bash build_mac.sh
 不想申请 Key、也不想联网？用本机 Ollama 跑本地模型即可：
 
 1. 安装 Ollama：https://ollama.com/download （或用 `brew install ollama`）
-2. 终端运行 `ollama serve`，再下载一个模型，例如 `ollama pull qwen2.5:3b`
+2. 终端运行 `ollama serve`，再下载一个模型，例如 `ollama pull qwen2.5:0.5b`
 3. 团子右键（或菜单栏猫爪）→ **本地模式（Ollama·免Key）**，气泡变淡青色即可聊天
-4. 默认地址 `http://127.0.0.1:11434/v1`、模型 `qwen2.5:3b`；如需更换，在设置里的「本地模型地址 / 本地模型名」修改
+4. 默认地址 `http://127.0.0.1:11434/v1`、模型 `qwen2.5:0.5b`；如需更换，在设置里的「本地模型地址 / 本地模型名」修改
 
 > 本地模式完全在电脑上运行，聊天内容不离开本机；首次下载模型需要联网，之后可离线使用。
 

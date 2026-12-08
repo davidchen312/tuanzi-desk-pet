@@ -4365,6 +4365,58 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._pix = QPixmap.fromImage(qimg)
             self.update()
 
+        # ---------------- v1.11.0：更新检查 ----------------
+        def _drain_update_check(self):
+            """每帧调用：后台线程查完新版本后，冒一次气泡提示。
+
+            只提示一次，避免每次 tick 重复打扰。
+            """
+            manual = getattr(self, "_update_manual_result", None)
+            if manual is not None:
+                self._update_manual_result = None
+                show, text = manual
+                if show and text:
+                    core.hint(text)
+                return
+
+            ck = getattr(self, "_update_checker", None)
+            if ck is None or getattr(self, "_update_notified", False):
+                return
+            res = ck.result
+            if res is None:
+                return          # 还没查完，下一帧再看
+            self._update_notified = True
+            newer = ck.latest_newer()
+            if newer:
+                ver = newer.get("version", "")
+                core._chat_bubble("有新版本 %s 啦～去下载吧！" % ver, secs=8.0)
+                core.hint("发现新版本 %s" % ver)
+
+        def check_update(self):
+            """右键「检查更新…」：立刻查一次并把结果说出来。
+
+            manual=True 时无视「一天一次」的节流。
+            """
+            ck = getattr(self, "_update_checker", None)
+            if ck is None:
+                ck = pet_extra.UpdateChecker(
+                    pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
+                self._update_checker = ck
+            self._update_notified = True   # 手动查过就别再自动冒泡
+            core.hint("正在检查更新…")
+
+            def _work():
+                # 后台线程只做网络请求，结果写进实例属性；
+                # 真正的提示由主线程在下一帧读取（UI 只能在主线程碰）。
+                try:
+                    res = pet_extra.fetch_latest_release(pet_extra.REPO_MACOS)
+                    show, text = pet_extra.update_notice(res, APP_VERSION)
+                except Exception:
+                    show, text = True, "检查更新失败：连不上 GitHub"
+                self._update_manual_result = (show, text)
+
+            threading.Thread(target=_work, daemon=True).start()
+
         def paintEvent(self, event):
             if self._pix is not None:
                 p = QPainter(self)
@@ -4724,6 +4776,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.addAction(self._settings_action)
 
             self._sync_timer(force=True)
+
+            # —— v1.11.0：后台检查更新（失败静默，绝不打扰）——
+            self._update_checker = None
+            self._update_notified = False
+            self._update_manual_result = None
+            try:
+                self._update_checker = pet_extra.UpdateChecker(
+                    pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
+                self._update_checker.start()
+            except Exception:
+                self._update_checker = None
 
         # ---------- 位置 / 多屏 ----------
         def _place_initial(self):
@@ -5257,6 +5320,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if now - self._last_tray_update >= 1.0:
                 self._last_tray_update = now
                 self.update_tray()
+            # —— v1.11.0：消化后台更新检查的结果 ——
+            self._drain_update_check()
             self._sync_timer()
 
         def paintEvent(self, event):
@@ -5952,6 +6017,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_month = QAction("月度陪伴报告…", m)
             act_month.triggered.connect(self.show_month_report)
             m.addAction(act_month)
+
+            # —— v1.11.0：检查更新 ——
+            act_check_update = QAction("检查更新…", m)
+            act_check_update.triggered.connect(self.check_update)
+            m.addAction(act_check_update)
 
             game_menu = m.addMenu("房间小游戏")
             act_grace = QAction("赛跑（30 秒）", game_menu)
@@ -7459,6 +7529,30 @@ def selftest():
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")
     print("  v1.10.0 checks: sticker / proactive / custom skin /"
           " month report / room game OK")
+
+    # —— v1.11.0：更新检查 ——
+    # 版本号解析：必须能吃下 "v1.10.0" / "1.10.0" / "1.10.0-beta"
+    assert pet_extra.parse_version("v1.10.0") == (1, 10, 0)
+    assert pet_extra.parse_version("1.10.0") == (1, 10, 0)
+    assert pet_extra.parse_version("1.10.0-beta") == (1, 10, 0)
+    assert pet_extra.parse_version("garbage") is None
+    # 新旧比较：解析不出来时宁可不报，也不误报
+    assert pet_extra.is_newer("1.11.0", "1.10.0")
+    assert not pet_extra.is_newer("1.10.0", "1.10.0")
+    assert not pet_extra.is_newer("1.9.1", "1.10.0")
+    assert not pet_extra.is_newer("junk", "1.10.0")
+    # 提示文案
+    _show, _txt = pet_extra.update_notice(
+        {"ok": True, "version": "v1.11.0"}, "1.10.0")
+    assert "v1.11.0" in _txt
+    _show, _txt = pet_extra.update_notice(
+        {"ok": True, "version": "v1.10.0"}, "1.10.0")
+    assert "最新版" in _txt
+    # 失败时不崩，且给出可读原因
+    _show, _txt = pet_extra.update_notice(
+        {"ok": False, "error": "连不上 GitHub"}, "1.10.0")
+    assert "连不上" in _txt
+    print("  v1.11.0 checks: update check OK")
 
 
 def _write_reset_state():

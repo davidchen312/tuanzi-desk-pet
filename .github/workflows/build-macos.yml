@@ -36,6 +36,12 @@ jobs:
           python3 tools/sync_version.py --write
           python3 tools/sync_version.py
 
+      - name: 装依赖并跑自检
+        run: |
+          # 自检覆盖渲染、心情、伙伴召唤等核心逻辑，出问题就别打包了。
+          python3 -m pip install -q pillow PyQt6 paho-mqtt certifi
+          python3 pet_mac.py --selftest
+
       - name: 打包 + 临时签名
         env:
           SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名

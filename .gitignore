@@ -16,6 +16,13 @@ dist/
 !dist/团子桌宠-多皮肤版.zip
 *.textClipping
 
+# 打包出来的 .app / onedir 目录（build_mac.sh 的产物）
+dist/团子桌宠.app/
+dist/团子桌宠/
+
+# 界面自检（--uitest）的截图：一次跑出二十多张，不入库
+tools/uitest_*.png
+
 # IDE / 编辑器
 .idea/
 .vscode/

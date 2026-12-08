@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.10.0
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.11.0
 =============================================================
   玩法（v1.9.3 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
      打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
@@ -39,6 +39,9 @@
     · 自制皮肤（v1.10.0）：把任意图片导入当猫的皮肤，跨重启保留
     · 月度陪伴报告（v1.10.0）：一个月的陪伴数据画成一张可分享的卡片
     · 房间小游戏（v1.10.0）：暗号房间内可玩赛跑 / 接鱼干，实时联机
+    · 伙伴（v1.11.0）：在「伙伴」页挑个皮肤就能召唤多只团子一起玩，
+      每只伙伴有独立存档和独立名字（薄荷→小荷），还能「一起玩」
+      让它们和主团子同步起跳
     · 饱食度、心情、统计、位置、AI 模式、串门设置自动存档
 
   运行（源码）
@@ -175,7 +178,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.10.0"
+APP_VERSION = "1.11.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -1113,12 +1116,26 @@ def _parse_counsel_meta(reply: str) -> tuple[str, dict]:
 #  桌宠核心（平台无关：状态 + 物理 + PIL 画面合成）
 # =============================================================
 class PetCore:
-    def __init__(self, quiet: bool = False, persist: bool = True):
+    def __init__(self, quiet: bool = False, persist: bool = True,
+                 state_file: str | None = None, companion: bool = False,
+                 data_dir: str | None = None):
+        """桌宠核心状态。
+
+        v1.11.0：支持多实例。
+          state_file  指定存档路径。伙伴各有独立存档，互不干扰。
+          companion   伙伴模式：不监听网络端口、不写日记/学习/社交文件，
+                      也不做联机相关的事，只保留渲染与互动能力。
+          data_dir    伙伴模式下的数据根目录（默认仍用全局 DATA_DIR）。
+        """
         self.persist = persist
         self._last_t = time.time()
         self._t0 = time.time()
+        self.companion = bool(companion)
+        # 存档路径：伙伴用独立文件，主团子沿用全局 STATE_FILE
+        self.state_file = state_file or STATE_FILE
+        self.data_dir = data_dir or DATA_DIR
 
-        self.first_run = not os.path.exists(STATE_FILE)
+        self.first_run = not os.path.exists(self.state_file)
         self.state = self._load_state()
         self.muted = self._safe_bool(
             self.state.get("muted", False), False) or quiet
@@ -1215,9 +1232,15 @@ class PetCore:
         # v1.7.1：联网搜索模式开关（跨重启保留；只作用于聊天模式）
         self.search_mode = self._safe_bool(
             self.state.get("search_mode", False), False)
-        self.journal = _journal_load()
-        self.study_notes = _study_load()   # v1.7.4：学习笔记
-        self.social_notes = _social_load()  # v1.7.5：社交笔记
+        # v1.11.0：伙伴不读日记/学习/社交文件（那是主团子的私密档案）
+        if self.companion:
+            self.journal = []
+            self.study_notes = []
+            self.social_notes = []
+        else:
+            self.journal = _journal_load()
+            self.study_notes = _study_load()   # v1.7.4：学习笔记
+            self.social_notes = _social_load()  # v1.7.5：社交笔记
         self.chat_key_mode = (not self.ai_key) and self.ai_mode != "local"
         self.chat_bubble_text = ""
         self.chat_bubble_until = 0.0
@@ -1245,32 +1268,36 @@ class PetCore:
         self._visit_pending = False    # 串门在途互斥（防连点两家）
         self.gift_busy = False         # 礼物送出中互斥（防并发送）
         # 自检 / 界面测试不启动真实网络，避免占用端口或连公共服务器
-        self.net_enabled = bool(persist) and not bool(
-            os.environ.get("DESKCAT_NO_NET"))
-        self.nm = pet_net.NetManager(
-            udp_port=int(os.environ.get("DESKCAT_UDP_PORT")
-                         or CFG["net_udp_port"]),
-            tcp_port=int(os.environ.get("DESKCAT_TCP_PORT")
-                         or CFG["net_tcp_port"]),
-            allow=self.allow_visit,
-            announce_interval=CFG["net_announce_interval"],
-            peer_ttl=CFG["net_peer_ttl"],
-            visit_seconds=CFG["net_visit_seconds"],
-            loopback=bool(os.environ.get("DESKCAT_ANNOUNCE_LOOPBACK")),
-            color=self.pet_color)
-        self.nm.on_peers_changed = lambda lst: self.net_pending.append(
-            ("peers", lst))
-        self.nm.on_guest_in = lambda n, c, ip: self.net_pending.append(
-            ("guest_in", n, c))
-        self.nm.on_guest_left = lambda: self.net_pending.append(("guest_out",))
-        self.nm.on_travel_result = lambda ok, why: self.net_pending.append(
-            ("travel", ok, why))
-        self.nm.on_host_bye = lambda: self.net_pending.append(("bye",))
-        self.nm.on_status_changed = lambda s: self.net_pending.append(
-            ("mqtt_status", s))
-        self.nm.on_net_error = lambda m: self.net_pending.append(
-            ("net_error", m))
-        self.nm.on_game_msg = lambda m: self.game_pending.append(m)
+        # v1.11.0：伙伴也不启动网络——多只伙伴会抢同一个 UDP/TCP 端口
+        self.net_enabled = (bool(persist)
+                            and not self.companion
+                            and not bool(os.environ.get("DESKCAT_NO_NET")))
+        self.nm = None
+        if not self.companion:
+            self.nm = pet_net.NetManager(
+                udp_port=int(os.environ.get("DESKCAT_UDP_PORT")
+                             or CFG["net_udp_port"]),
+                tcp_port=int(os.environ.get("DESKCAT_TCP_PORT")
+                             or CFG["net_tcp_port"]),
+                allow=self.allow_visit,
+                announce_interval=CFG["net_announce_interval"],
+                peer_ttl=CFG["net_peer_ttl"],
+                visit_seconds=CFG["net_visit_seconds"],
+                loopback=bool(os.environ.get("DESKCAT_ANNOUNCE_LOOPBACK")),
+                color=self.pet_color)
+            self.nm.on_peers_changed = lambda lst: self.net_pending.append(
+                ("peers", lst))
+            self.nm.on_guest_in = lambda n, c, ip: self.net_pending.append(
+                ("guest_in", n, c))
+            self.nm.on_guest_left = lambda: self.net_pending.append(("guest_out",))
+            self.nm.on_travel_result = lambda ok, why: self.net_pending.append(
+                ("travel", ok, why))
+            self.nm.on_host_bye = lambda: self.net_pending.append(("bye",))
+            self.nm.on_status_changed = lambda s: self.net_pending.append(
+                ("mqtt_status", s))
+            self.nm.on_net_error = lambda m: self.net_pending.append(
+                ("net_error", m))
+            self.nm.on_game_msg = lambda m: self.game_pending.append(m)
         if self.net_enabled:
             self.nm.start()
             if self.net_room:
@@ -1428,10 +1455,10 @@ class PetCore:
         except Exception:
             pass
         try:
-            return float(os.stat(STATE_FILE).st_birthtime)
+            return float(os.stat(self.state_file).st_birthtime)
         except Exception:
             try:
-                return float(os.stat(STATE_FILE).st_ctime)
+                return float(os.stat(self.state_file).st_ctime)
             except Exception:
                 return time.time()
 
@@ -1507,7 +1534,7 @@ class PetCore:
 
     def _load_state(self) -> dict:
         try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
+            with open(self.state_file, "r", encoding="utf-8") as f:
                 st = json.load(f)
         except Exception:
             return {}
@@ -1541,7 +1568,8 @@ class PetCore:
         if not self.persist:
             return
         try:
-            os.makedirs(DATA_DIR, exist_ok=True)
+            os.makedirs(os.path.dirname(self.state_file) or DATA_DIR,
+                        exist_ok=True)
             data = dict(self.state)
             data.update({
                 "version": 5,
@@ -1589,10 +1617,10 @@ class PetCore:
             else:
                 data["x"] = self.state.get("x")
                 data["y"] = self.state.get("y")
-            tmp = STATE_FILE + ".tmp"
+            tmp = self.state_file + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, STATE_FILE)
+            os.replace(tmp, self.state_file)
             self.state.update(data)
         except Exception:
             pass
@@ -2591,7 +2619,8 @@ class PetCore:
     def set_allow_visit(self, allow: bool):
         self.allow_visit = bool(allow)
         try:
-            self.nm.set_allow(self.allow_visit)
+            if self.nm:
+                self.nm.set_allow(self.allow_visit)
         except Exception:
             pass
         self.state["allow_visit"] = self.allow_visit
@@ -2603,6 +2632,9 @@ class PetCore:
             if ch.isalnum() or ch in "-_")[:12]
         if not code:
             self.hint("没有填暗号哦")
+            return False
+        if not self.nm:
+            self.hint("伙伴不参加联机房间")
             return False
         ok = self.nm.start_mqtt(code, CFG["mqtt_broker"], CFG["mqtt_port"])
         if ok:
@@ -2616,7 +2648,11 @@ class PetCore:
         return bool(ok)
 
     def leave_room(self):
-        self.nm.stop_mqtt()
+        try:
+            if self.nm:
+                self.nm.stop_mqtt()
+        except Exception:
+            pass
         self.net_room = ""
         self.save_state()
         self.hint("已退出暗号房间")
@@ -2626,6 +2662,9 @@ class PetCore:
             return
         self._visit_pending = True
         self._visit_target = str(peer.get("host", "邻居家"))
+        if not self.nm:
+            self.hint("伙伴不串门")
+            return
         if peer.get("mqtt"):
             self.nm.visit_mqtt(peer.get("mqtt_id"))
         else:
@@ -2633,7 +2672,11 @@ class PetCore:
         self.hint("去 %s 家啦！" % self._visit_target)
 
     def _go_home(self):
-        self.nm.return_home()
+        try:
+            if self.nm:
+                self.nm.return_home()
+        except Exception:
+            pass
         if self.away:
             self.away["phase"] = "back"
 
@@ -3204,7 +3247,8 @@ class PetCore:
             self.allow_visit = allow_visit
             self.state["allow_visit"] = allow_visit
             try:
-                self.nm.set_allow(allow_visit)
+                if self.nm:
+                    self.nm.set_allow(allow_visit)
             except Exception:
                 pass
             changed = True
@@ -4365,58 +4409,6 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._pix = QPixmap.fromImage(qimg)
             self.update()
 
-        # ---------------- v1.11.0：更新检查 ----------------
-        def _drain_update_check(self):
-            """每帧调用：后台线程查完新版本后，冒一次气泡提示。
-
-            只提示一次，避免每次 tick 重复打扰。
-            """
-            manual = getattr(self, "_update_manual_result", None)
-            if manual is not None:
-                self._update_manual_result = None
-                show, text = manual
-                if show and text:
-                    core.hint(text)
-                return
-
-            ck = getattr(self, "_update_checker", None)
-            if ck is None or getattr(self, "_update_notified", False):
-                return
-            res = ck.result
-            if res is None:
-                return          # 还没查完，下一帧再看
-            self._update_notified = True
-            newer = ck.latest_newer()
-            if newer:
-                ver = newer.get("version", "")
-                core._chat_bubble("有新版本 %s 啦～去下载吧！" % ver, secs=8.0)
-                core.hint("发现新版本 %s" % ver)
-
-        def check_update(self):
-            """右键「检查更新…」：立刻查一次并把结果说出来。
-
-            manual=True 时无视「一天一次」的节流。
-            """
-            ck = getattr(self, "_update_checker", None)
-            if ck is None:
-                ck = pet_extra.UpdateChecker(
-                    pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
-                self._update_checker = ck
-            self._update_notified = True   # 手动查过就别再自动冒泡
-            core.hint("正在检查更新…")
-
-            def _work():
-                # 后台线程只做网络请求，结果写进实例属性；
-                # 真正的提示由主线程在下一帧读取（UI 只能在主线程碰）。
-                try:
-                    res = pet_extra.fetch_latest_release(pet_extra.REPO_MACOS)
-                    show, text = pet_extra.update_notice(res, APP_VERSION)
-                except Exception:
-                    show, text = True, "检查更新失败：连不上 GitHub"
-                self._update_manual_result = (show, text)
-
-            threading.Thread(target=_work, daemon=True).start()
-
         def paintEvent(self, event):
             if self._pix is not None:
                 p = QPainter(self)
@@ -4721,8 +4713,19 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         return icon
 
     class PetWindow(QWidget):
-        def __init__(self):
+        def __init__(self, core, companion: bool = False, uitest: bool = False):
+            """桌宠窗口。
+
+            v1.11.0：支持多实例。
+              core      本窗口使用的 PetCore。主团子传闭包里的 core，
+                        伙伴传各自新建的 core（独立存档 + 伙伴模式）。
+              companion 伙伴标志——伙伴不占菜单栏托盘，菜单也更精简。
+              uitest    界面自检标志——自检时不往用户真实目录写东西。
+            """
             super().__init__()
+            self.core = core
+            self.companion = bool(companion)
+            self.uitest = bool(uitest)
             flags = (Qt.WindowType.FramelessWindowHint
                      | Qt.WindowType.Tool
                      | Qt.WindowType.WindowStaysOnTopHint)
@@ -4730,8 +4733,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setMouseTracking(True)
 
-            self.logical_w = int(round(core.win_w / S))
-            self.logical_h = int(round(core.win_h / S))
+            self.logical_w = int(round(self.core.win_w / S))
+            self.logical_h = int(round(self.core.win_h / S))
             self.setFixedSize(self.logical_w, self.logical_h)
 
             self._press = None
@@ -4778,20 +4781,22 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._sync_timer(force=True)
 
             # —— v1.11.0：后台检查更新（失败静默，绝不打扰）——
+            # 伙伴不查更新：主团子一个就够了，省下重复的网络请求。
             self._update_checker = None
             self._update_notified = False
             self._update_manual_result = None
-            try:
-                self._update_checker = pet_extra.UpdateChecker(
-                    pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
-                self._update_checker.start()
-            except Exception:
-                self._update_checker = None
+            if not self.companion:
+                try:
+                    self._update_checker = pet_extra.UpdateChecker(
+                        pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
+                    self._update_checker.start()
+                except Exception:
+                    self._update_checker = None
 
         # ---------- 位置 / 多屏 ----------
         def _place_initial(self):
-            saved_x = core.state.get("x")
-            saved_y = core.state.get("y")
+            saved_x = self.core.state.get("x")
+            saved_y = self.core.state.get("y")
             has_saved = saved_x is not None and saved_y is not None
             if has_saved:
                 try:
@@ -4841,7 +4846,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             x, y = clamp_to_screen(x, y, self.logical_w, self.logical_h, scr)
             self.move(x, y)
             self.show_pet()
-            core.save_state(self.x(), self.y())
+            self.core.save_state(self.x(), self.y())
 
         # ---------- 显示 / 隐藏 ----------
         def hide_pet(self):
@@ -4853,12 +4858,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._petting = False
             self._flinging = False
             self._was_walking = False
-            core.end_fling()
-            core.stop_walk()
-            core.stop_petting()
+            self.core.end_fling()
+            self.core.stop_walk()
+            self.core.stop_petting()
             self._apply_ignore_mouse(False)
             self._click_timer.stop()
-            core.save_state(self.x(), self.y())
+            self.core.save_state(self.x(), self.y())
             self._timer.stop()
             self.hide()
             self.update_tray()
@@ -4866,7 +4871,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def show_pet(self):
             was_hidden = not self.isVisible()
             if was_hidden:
-                core.apply_away_time()
+                self.core.apply_away_time()
                 # 隐藏期间可能拔掉了显示器，重新出现时先拉回可见区域
                 self._snap_into_screen()
             self._ignoring_mouse = None
@@ -4887,24 +4892,24 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if self._tray is None:
                 return
             focus = ""
-            if core.focus_active():
-                left = core.focus_left()
+            if self.core.focus_active():
+                left = self.core.focus_left()
                 focus = " · 专注 %d:%02d" % (left // 60, left % 60)
-            walk = " · 散步中" if core.walking else ""
+            walk = " · 散步中" if self.core.walking else ""
             self._tray.setToolTip("%s · 饱食度 %d · %s%s%s" % (
-                core.name, int(core.satiety), core.mood, walk, focus))
+                self.core.name, int(self.core.satiety), self.core.mood, walk, focus))
 
         # ---------- 性能 / 点击穿透 ----------
         def _sync_timer(self, force: bool = False):
             if not self.isVisible():
                 return
-            interval = max(15, int(round(1000.0 / max(1, core.target_fps()))))
+            interval = max(15, int(round(1000.0 / max(1, self.core.target_fps()))))
             if (force or not self._timer.isActive()
                     or interval != self._timer.interval()):
                 self._timer.start(interval)
 
         def _sync_click_through(self, force: bool = False):
-            if not core.click_through or not self.isVisible() or not _mac_objc():
+            if not self.core.click_through or not self.isVisible() or not _mac_objc():
                 self._click_timer.stop()
                 self._apply_ignore_mouse(False)
                 return
@@ -4919,7 +4924,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if _mac_set_ignores_mouse(self, ignore):
                 self._ignoring_mouse = ignore
                 if ignore:
-                    core.hover = False
+                    self.core.hover = False
             else:
                 self._ignoring_mouse = None
 
@@ -4950,7 +4955,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             return False
 
         def _poll_click_through(self):
-            if not core.click_through or not self.isVisible():
+            if not self.core.click_through or not self.isVisible():
                 self._click_timer.stop()
                 self._apply_ignore_mouse(False)
                 return
@@ -4963,16 +4968,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return
             if self._alpha_hit():
                 self._apply_ignore_mouse(False)
-                core.hover = True
+                self.core.hover = True
             else:
                 self._apply_ignore_mouse(True)
-                core.hover = False
+                self.core.hover = False
 
         # ---------- 散步 / 甩飞 ----------
         def _move_walk(self):
-            if not core.walk_dx:
+            if not self.core.walk_dx:
                 return
-            self._walk_acc += core.walk_dx
+            self._walk_acc += self.core.walk_dx
             step = int(self._walk_acc)
             if step == 0:
                 return
@@ -4985,7 +4990,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             x, y = clamp_to_screen(target_x, old_y,
                                    self.logical_w, self.logical_h, scr)
             if x != target_x or x == old_x:
-                core.turn_walk()
+                self.core.turn_walk()
                 self._walk_acc = 0.0
             if (x, y) != (old_x, old_y):
                 self.move(x, y)
@@ -4995,7 +5000,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if speed > 2600.0:
                 vx *= 2600.0 / speed
                 vy *= 2600.0 / speed
-            core.start_fling()
+            self.core.start_fling()
             self._flinging = True
             self._fling_vel = (vx, vy)
             self._fling_started = time.time()
@@ -5030,8 +5035,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 elif y > floor:
                     y = floor
                     if vy > 200:
-                        core.squash = max(
-                            core.squash, min(0.85, vy / 1800.0))
+                        self.core.squash = max(
+                            self.core.squash, min(0.85, vy / 1800.0))
                     vy = -vy * 0.36
                     vx *= 0.86
                 settled = (y >= floor - 1 and abs(vy) < 170 and abs(vx) < 75)
@@ -5039,9 +5044,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._fling_vel = (vx, vy)
             if settled or now - self._fling_started > 7.0:
                 self._flinging = False
-                core.end_fling()
+                self.core.end_fling()
                 self._snap_into_screen()
-                core.save_state(self.x(), self.y())
+                self.core.save_state(self.x(), self.y())
 
         # ---------- 设置窗口 ----------
         def _build_settings_dialog(self):
@@ -5050,7 +5055,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
             try:
                 dlg.setWindowFlag(
-                    Qt.WindowType.WindowStaysOnTopHint, core.topmost)
+                    Qt.WindowType.WindowStaysOnTopHint, self.core.topmost)
             except Exception:
                 pass
             dlg.setMinimumWidth(480)
@@ -5073,28 +5078,28 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             basics.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
             basics.setFieldGrowthPolicy(
                 QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-            name_edit = QLineEdit(core.name)
+            name_edit = QLineEdit(self.core.name)
             name_edit.setMaxLength(12)
             basics.addRow("名字", name_edit)
             skin_box = QComboBox()
             for key in SKINS:
                 skin_box.addItem(key)
-            skin_box.setCurrentText(core.skin)
+            skin_box.setCurrentText(self.core.skin)
             basics.addRow("皮肤", skin_box)
             outer.addLayout(basics)
 
             night_group = QGroupBox("作息")
             night_form = QFormLayout(night_group)
             night_check = QCheckBox("夜间自动打盹")
-            night_check.setChecked(core.night_mode)
+            night_check.setChecked(self.core.night_mode)
             night_form.addRow(night_check)
             night_row = QHBoxLayout()
             night_start_edit = QTimeEdit()
             night_start_edit.setDisplayFormat("HH:mm")
-            night_start_edit.setTime(QTime.fromString(core.night_start, "HH:mm"))
+            night_start_edit.setTime(QTime.fromString(self.core.night_start, "HH:mm"))
             night_end_edit = QTimeEdit()
             night_end_edit.setDisplayFormat("HH:mm")
-            night_end_edit.setTime(QTime.fromString(core.night_end, "HH:mm"))
+            night_end_edit.setTime(QTime.fromString(self.core.night_end, "HH:mm"))
             night_row.addWidget(night_start_edit)
             night_row.addWidget(QLabel("到"))
             night_row.addWidget(night_end_edit)
@@ -5105,20 +5110,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             water_group = QGroupBox("喝水提醒")
             water_form = QFormLayout(water_group)
             water_check = QCheckBox("定时提醒喝水")
-            water_check.setChecked(core.water_reminder)
+            water_check.setChecked(self.core.water_reminder)
             water_form.addRow(water_check)
             interval_spin = QSpinBox()
             interval_spin.setRange(5, 240)
             interval_spin.setSuffix(" 分钟")
-            interval_spin.setValue(int(core.water_interval_min))
+            interval_spin.setValue(int(self.core.water_interval_min))
             water_form.addRow("提醒间隔", interval_spin)
             water_row = QHBoxLayout()
             water_start_edit = QTimeEdit()
             water_start_edit.setDisplayFormat("HH:mm")
-            water_start_edit.setTime(QTime.fromString(core.water_start, "HH:mm"))
+            water_start_edit.setTime(QTime.fromString(self.core.water_start, "HH:mm"))
             water_end_edit = QTimeEdit()
             water_end_edit.setDisplayFormat("HH:mm")
-            water_end_edit.setTime(QTime.fromString(core.water_end, "HH:mm"))
+            water_end_edit.setTime(QTime.fromString(self.core.water_end, "HH:mm"))
             water_row.addWidget(water_start_edit)
             water_row.addWidget(QLabel("到"))
             water_row.addWidget(water_end_edit)
@@ -5130,13 +5135,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             misc_form = QFormLayout(misc_group)
             click_check = QCheckBox("透明区域点击穿透")
             click_check.setToolTip("只有猫身、气泡等不透明像素会拦住鼠标")
-            click_check.setChecked(core.click_through)
+            click_check.setChecked(self.core.click_through)
             misc_form.addRow(click_check)
             walk_check = QCheckBox("偶尔自己散步")
-            walk_check.setChecked(core.auto_walk)
+            walk_check.setChecked(self.core.auto_walk)
             misc_form.addRow(walk_check)
             eco_check = QCheckBox("省电模式（发呆 / 睡觉时降低帧率）")
-            eco_check.setChecked(core.eco_mode)
+            eco_check.setChecked(self.core.eco_mode)
             misc_form.addRow(eco_check)
             outer.addWidget(misc_group)
 
@@ -5145,11 +5150,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             key_edit = QLineEdit()
             key_edit.setEchoMode(QLineEdit.EchoMode.Password)
             key_edit.setPlaceholderText(
-                "已保存，留空表示不改" if core.ai_key
+                "已保存，留空表示不改" if self.core.ai_key
                 else "sk-...（在 platform.deepseek.com 申请）")
             ai_form.addRow("DeepSeek Key", key_edit)
             clear_key = QCheckBox("清除已保存的 AI Key")
-            clear_key.setEnabled(bool(core.ai_key))
+            clear_key.setEnabled(bool(self.core.ai_key))
             ai_form.addRow(clear_key)
             mode_box = QComboBox()
             mode_box.addItem("普通聊天", "chat")
@@ -5160,7 +5165,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mode_box.addItem("本地模式（Ollama·免Key）", "local")
             mode_box.setCurrentIndex(
                 {"chat": 0, "counsel": 1, "study": 2, "social": 3,
-                 "power": 4, "local": 5}.get(core.ai_mode, 0))
+                 "power": 4, "local": 5}.get(self.core.ai_mode, 0))
             ai_form.addRow("聊天模式", mode_box)
             overlap_box = QComboBox()
             overlap_box.addItem("关（只用一个模式）", "")
@@ -5168,12 +5173,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 overlap_box.addItem(_OVERLAP_LABEL[k], k)
             overlap_box.setCurrentIndex(max(
                 0, {"search": 1, "study": 2, "social": 3,
-                    "counsel": 4}.get(core.overlap_mode, 0)))
+                    "counsel": 4}.get(self.core.overlap_mode, 0)))
             ai_form.addRow("重叠模式（v1.9.3，气泡变紫）", overlap_box)
-            local_url_edit = QLineEdit(core.local_base_url)
+            local_url_edit = QLineEdit(self.core.local_base_url)
             local_url_edit.setPlaceholderText("http://127.0.0.1:11434/v1")
             ai_form.addRow("本地模型地址", local_url_edit)
-            local_model_edit = QLineEdit(core.local_model)
+            local_model_edit = QLineEdit(self.core.local_model)
             local_model_edit.setPlaceholderText("qwen2.5:3b")
             ai_form.addRow("本地模型名", local_model_edit)
             outer.addWidget(ai_group)
@@ -5181,9 +5186,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             visit_group = QGroupBox("串门")
             visit_form = QFormLayout(visit_group)
             allow_check = QCheckBox("允许邻居来串门")
-            allow_check.setChecked(core.allow_visit)
+            allow_check.setChecked(self.core.allow_visit)
             visit_form.addRow(allow_check)
-            room_edit = QLineEdit(core.net_room or "")
+            room_edit = QLineEdit(self.core.net_room or "")
             room_edit.setPlaceholderText("如 MIAO88（留空 = 退出暗号房间）")
             room_edit.setMaxLength(12)
             visit_form.addRow("跨城市暗号", room_edit)
@@ -5248,20 +5253,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 })
                 # AI Key 单独保存（留空表示沿用旧 Key）
                 if clear_key.isChecked():
-                    core.forget_key()
+                    self.core.forget_key()
                 else:
                     key = key_edit.text().strip()
                     if key:
-                        core._set_api_key(key)
+                        self.core._set_api_key(key)
                 # 暗号房间：变了才重连，留空则退出
                 room = "".join(
                     ch for ch in room_edit.text().strip().upper()
                     if ch.isalnum() or ch in "-_")[:12]
-                if room != core.net_room:
+                if room != self.core.net_room:
                     if room:
-                        core.join_room(room)
+                        self.core.join_room(room)
                     else:
-                        core.leave_room()
+                        self.core.leave_room()
                 dlg.accept()
 
             save_btn.clicked.connect(save)
@@ -5269,9 +5274,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             return dlg
 
         def _apply_settings_values(self, values):
-            core.apply_settings(values)
+            self.core.apply_settings(values)
             if chat is not None:
-                chat.setWindowTitle(core.chat_title())
+                chat.setWindowTitle(self.core.chat_title())
             self._sync_click_through(force=True)
             self._sync_timer(force=True)
             self.update_tray()
@@ -5293,22 +5298,81 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self._sync_click_through(force=True)
                 self._sync_timer(force=True)
 
+        # ---------------- v1.11.0：更新检查 ----------------
+        # v1.11.0 修：这两个方法原先被误放在 DrawWindow（绘图板）里，
+        # 而调用方是 PetWindow —— 运行时必然 AttributeError，
+        # 意味着更新检查从来没真正跑起来过。现在放回正确的类。
+        def _drain_update_check(self):
+            """每帧调用：后台线程查完新版本后，冒一次气泡提示。
+
+            只提示一次，避免每次 tick 重复打扰。
+            """
+            manual = getattr(self, "_update_manual_result", None)
+            if manual is not None:
+                self._update_manual_result = None
+                show, text = manual
+                if show and text:
+                    self.core.hint(text)
+                return
+
+            ck = getattr(self, "_update_checker", None)
+            if ck is None or getattr(self, "_update_notified", False):
+                return
+            res = ck.result
+            if res is None:
+                return          # 还没查完，下一帧再看
+            self._update_notified = True
+            newer = ck.latest_newer()
+            if newer:
+                ver = newer.get("version", "")
+                self.core._chat_bubble("有新版本 %s 啦～去下载吧！" % ver,
+                                        secs=8.0)
+                self.core.hint("发现新版本 %s" % ver)
+
+        def check_update(self):
+            """右键「检查更新…」：立刻查一次并把结果说出来。
+
+            伙伴窗口不查更新（只有主团子负责）。
+            """
+            if self.companion:
+                self.core.hint("伙伴不用更新，主人来就好～")
+                return
+            ck = getattr(self, "_update_checker", None)
+            if ck is None:
+                ck = pet_extra.UpdateChecker(
+                    pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
+                self._update_checker = ck
+            self._update_notified = True   # 手动查过就别再自动冒泡
+            self.core.hint("正在检查更新…")
+
+            def _work():
+                # 后台线程只做网络请求，结果写进实例属性；
+                # 真正的提示由主线程在下一帧读取（UI 只能在主线程碰）。
+                try:
+                    res = pet_extra.fetch_latest_release(pet_extra.REPO_MACOS)
+                    show, text = pet_extra.update_notice(res, APP_VERSION)
+                except Exception:
+                    show, text = True, "检查更新失败：连不上 GitHub"
+                self._update_manual_result = (show, text)
+
+            threading.Thread(target=_work, daemon=True).start()
+
         # ---------- 帧 ----------
         def _on_tick(self):
             now = time.time()
             dt = min(0.08, max(0.001, now - self._last_tick_t))
             self._last_tick_t = now
             was_walking = self._was_walking
-            core.tick()
-            self._was_walking = core.walking
+            self.core.tick()
+            self._was_walking = self.core.walking
             if self._flinging:
                 self._update_fling(dt, now)
-            elif core.walking:
+            elif self.core.walking:
                 self._move_walk()
-            if was_walking and not core.walking:
+            if was_walking and not self.core.walking:
                 # 散步可能是被菜单 / 鼠标打断的，这里统一补存一次位置
-                core.save_state(self.x(), self.y())
-            img = core.render()                       # PIL RGBA（物理像素）
+                self.core.save_state(self.x(), self.y())
+            img = self.core.render()                       # PIL RGBA（物理像素）
             self._hit_img = img
             qimg = QImage(img.tobytes("raw", "RGBA"),
                           img.width, img.height, img.width * 4,
@@ -5337,9 +5401,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 if self._flinging:
                     # 飞在半空时点一下可以把它接住，再决定拖动还是放下
                     self._flinging = False
-                    core.end_fling()
-                    core.squash = max(core.squash, 0.35)
-                core.stop_walk()
+                    self.core.end_fling()
+                    self.core.squash = max(self.core.squash, 0.35)
+                self.core.stop_walk()
                 self._walk_acc = 0.0
                 self._press = e.globalPosition().toPoint()
                 self._win0 = self.pos()
@@ -5359,15 +5423,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return
             self._pet_candidate = False
             self._petting = True
-            core.start_petting()
+            self.core.start_petting()
             self.update_tray()
 
         def mouseMoveEvent(self, e):
             gp = e.globalPosition().toPoint()
             if self._press is None:
-                if core.click_through and not self._alpha_hit(gp):
+                if self.core.click_through and not self._alpha_hit(gp):
                     self._apply_ignore_mouse(True)
-                    core.hover = False
+                    self.core.hover = False
                 return
             dx, dy = gp.x() - self._press.x(), gp.y() - self._press.y()
             if not self._moved and abs(dx) + abs(dy) > 4:
@@ -5385,13 +5449,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if e.button() != Qt.MouseButton.LeftButton or self._press is None:
                 return
             # 出门在外时，点门牌就是回家
-            if core.away and core.away.get("phase") == "away":
+            if self.core.away and self.core.away.get("phase") == "away":
                 self._press = None
                 self._moved = False
                 self._pet_candidate = False
                 self._petting = False
                 self._move_samples = []
-                core._go_home()
+                self.core._go_home()
                 return
             now = time.time()
             gp = e.globalPosition().toPoint()
@@ -5403,7 +5467,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._pet_candidate = False
             self._petting = False
             self._move_samples = []
-            core.last_interact = now
+            self.core.last_interact = now
 
             fling = None
             if moved and not was_petting and len(samples) >= 2:
@@ -5416,73 +5480,73 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     fling = (vx, vy)
 
             if was_petting:
-                core.stop_petting()
-                core.save_state(self.x(), self.y())
+                self.core.stop_petting()
+                self.core.save_state(self.x(), self.y())
             elif fling is not None:
                 self._start_fling(*fling)
             elif moved:
                 self._snap_into_screen()
-                core.save_state(self.x(), self.y())
+                self.core.save_state(self.x(), self.y())
             else:
-                core.tap()
+                self.core.tap()
             self.update_tray()
 
         def enterEvent(self, e):
             if not self._ignoring_mouse:
-                core.hover = True
+                self.core.hover = True
 
         def leaveEvent(self, e):
-            core.hover = False
+            self.core.hover = False
 
         # ---------- 动作 ----------
         def do_feed(self):
             if not self.isVisible():
                 self.show_pet()
-            core.feed()
+            self.core.feed()
             self.update_tray()
 
         def do_play(self):
             if not self.isVisible():
                 self.show_pet()
-            core.play()
+            self.core.play()
             self.update_tray()
 
         def do_pet(self):
             if not self.isVisible():
                 self.show_pet()
-            core.pet()
+            self.core.pet()
             self.update_tray()
 
         def do_walk(self):
             if not self.isVisible():
                 self.show_pet()
-            core.start_walk(manual=True)
+            self.core.start_walk(manual=True)
             self.update_tray()
 
         def toggle_auto_walk(self):
-            core.set_auto_walk(not core.auto_walk)
+            self.core.set_auto_walk(not self.core.auto_walk)
             self.update_tray()
 
         def toggle_click_through(self):
-            core.set_click_through(not core.click_through)
+            self.core.set_click_through(not self.core.click_through)
             self._sync_click_through(force=True)
             self.update_tray()
 
         def toggle_eco(self):
-            core.set_eco_mode(not core.eco_mode)
+            self.core.set_eco_mode(not self.core.eco_mode)
             self._sync_timer(force=True)
             self.update_tray()
 
         def do_checkin(self):
             if not self.isVisible():
                 self.show_pet()
-            core.checkin()
+            self.core.checkin()
             self.update_tray()
 
         def do_feed_snack(self):
             if not self.isVisible():
                 self.show_pet()
-            core.feed_snack()
+            self.core.feed_snack()
             self.update_tray()
 
         def do_rename(self):
@@ -5494,20 +5558,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             try:
                 text, ok = QInputDialog.getText(
                     self, "给团子改名", "新名字（最多 12 个字）：",
-                    text=core.name)
+                    text=self.core.name)
             finally:
                 self._dialog_open = False
                 self._sync_click_through(force=True)
             if not ok:
                 return
-            if not core.rename(text):
-                core.hint("现在就叫「%s」～" % core.name)
+            if not self.core.rename(text):
+                self.core.hint("现在就叫「%s」～" % self.core.name)
             self.update_tray()
 
         def apply_skin(self, skin):
             if not self.isVisible():
                 self.show_pet()
-            core.set_skin(skin)
+            self.core.set_skin(skin)
             self.update_tray()
 
         # ---------- v1.10.0 新功能 ----------
@@ -5519,7 +5583,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 "图片 (*.png *.jpg *.jpeg *.bmp *.webp *.gif)")
             if not path:
                 return
-            ok, name = core.import_skin(path)
+            ok, name = self.core.import_skin(path)
             if ok:
                 self.hint_safe("换上了自制皮肤「%s」！" % name)
                 self.update_tray()
@@ -5527,7 +5591,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.hint_safe("导入失败：%s" % name)
 
         def delete_skin(self, name):
-            if core.delete_skin(name):
+            if self.core.delete_skin(name):
                 self.hint_safe("已删除自制皮肤「%s」" % name)
                 self.update_tray()
             else:
@@ -5536,13 +5600,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def hint_safe(self, text):
             """提示文字（不依赖猫是否可见）。"""
             try:
-                core.hint(text)
+                self.core.hint(text)
             except Exception:
                 pass
 
         def export_sticker(self):
             """导出当前状态为表情包 PNG。"""
-            ok, path = core.export_sticker()
+            ok, path = self.core.export_sticker()
             if not ok:
                 self.hint_safe(str(path))
                 return
@@ -5562,14 +5626,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 pass
 
         def toggle_proactive(self):
-            new = core.set_proactive(not core.proactive_enabled)
+            new = self.core.set_proactive(not self.core.proactive_enabled)
             self.hint_safe("主动开口：%s" % ("开" if new else "关"))
             self.update_tray()
 
         def show_month_report(self):
             """弹出月度陪伴报告（文本 + 卡片预览）。"""
             from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton
-            data = core.month_report()
+            data = self.core.month_report()
             lines = pet_extra.month_report_lines(data)
             dlg = QDialog(self)
             dlg.setWindowTitle("月度陪伴报告")
@@ -5590,7 +5654,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             dlg.exec()
 
         def export_month_card(self):
-            ok, path = core.export_month_card()
+            ok, path = self.core.export_month_card()
             if not ok:
                 self.hint_safe(str(path))
                 return
@@ -5599,16 +5663,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
         def start_game(self, game_type):
             """开一局房间小游戏。"""
-            if not core.net_room:
-                core.hint("先在「串门」里加入暗号房间才能联机玩～")
+            if not self.core.net_room:
+                self.core.hint("先在「串门」里加入暗号房间才能联机玩～")
                 return
-            if not core.start_game(game_type):
-                core.hint("游戏启动失败")
+            if not self.core.start_game(game_type):
+                self.core.hint("游戏启动失败")
                 return
             self.show_game_window()
 
         def stop_game(self):
-            core.stop_game()
+            self.core.stop_game()
             try:
                 self._game_win.close()
             except Exception:
@@ -5629,30 +5693,30 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             state = {"x": 0.5}
 
             def refresh():
-                if not core.game:
+                if not self.core.game:
                     win.close()
                     return
                 img = pet_extra.draw_game_scene(
-                    core.game, 560, 320,
-                    cat_img=core._sprite(1, 1, (1, 1, 1)),
-                    self_id=core.game.self_id)
+                    self.core.game, 560, 320,
+                    cat_img=self.core._sprite(1, 1, (1, 1, 1)),
+                    self_id=self.core.game.self_id)
                 qimg = QImage(img.tobytes("raw", "RGBA"),
                               img.width, img.height, img.width * 4,
                               QImage.Format.Format_RGBA8888).copy()
                 label.setPixmap(QPixmap.fromImage(qimg))
-                if core.game.type == "race" and core.game.active:
-                    core.game_action("boost")
+                if self.core.game.type == "race" and self.core.game.active:
+                    self.core.game_action("boost")
 
             timer = QTimer(win)
             timer.timeout.connect(refresh)
             timer.start(100)
 
             def on_click(e):
-                if core.game and core.game.type == "catch":
+                if self.core.game and self.core.game.type == "catch":
                     pos = label.geometry().width()
                     x = max(0.0, min(1.0, e.position().x() / max(1, pos)))
                     state["x"] = x
-                    core.game_action("move", x=x)
+                    self.core.game_action("move", x=x)
 
             label.mousePressEvent = on_click
             win._timer = timer
@@ -5663,39 +5727,39 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def do_start_focus(self, minutes):
             if not self.isVisible():
                 self.show_pet()
-            core.start_focus(minutes)
+            self.core.start_focus(minutes)
             self.update_tray()
 
         def do_stop_focus(self):
-            core.stop_focus()
+            self.core.stop_focus()
             self.update_tray()
 
         def toggle_water(self):
-            core.set_water_reminder(not core.water_reminder)
+            self.core.set_water_reminder(not self.core.water_reminder)
             self.update_tray()
 
         def do_drink_water(self):
             if not self.isVisible():
                 self.show_pet()
-            core.drink_water()
+            self.core.drink_water()
             self.update_tray()
 
         def do_reset(self):
-            core.reset_satiety()
+            self.core.reset_satiety()
             self.update_tray()
 
         def toggle_sound(self):
-            core.muted = not core.muted
-            core.save_state()
-            if not core.muted:
+            self.core.muted = not self.core.muted
+            self.core.save_state()
+            if not self.core.muted:
                 QApplication.beep()
             self.update_tray()
 
         def toggle_top(self):
-            core.topmost = not core.topmost
+            self.core.topmost = not self.core.topmost
             was_visible = self.isVisible()
             flags = self.windowFlags()
-            if core.topmost:
+            if self.core.topmost:
                 flags |= Qt.WindowType.WindowStaysOnTopHint
             else:
                 flags &= ~Qt.WindowType.WindowStaysOnTopHint
@@ -5705,32 +5769,113 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.show()
                 self._sync_click_through(force=True)
                 self._sync_timer(force=True)
-            core.save_state()
+            self.core.save_state()
             self.update_tray()
 
         def toggle_night(self):
-            core.set_night_mode(not core.night_mode)
+            self.core.set_night_mode(not self.core.night_mode)
             self._sync_timer(force=True)
             self.update_tray()
 
         def show_about(self):
             open_about()
 
+        # ---------- v1.11.0：伙伴 ----------
+        def _partner_summon_menu(self):
+            """右键菜单「召唤新伙伴…」：弹一个皮肤选择框。"""
+            try:
+                skins = partners.available_skins() if partners else []
+            except Exception:
+                skins = []
+            if not skins:
+                self.core.hint("没有可用的皮肤…")
+                return
+            try:
+                pick, ok = QInputDialog.getItem(
+                    self, "召唤新伙伴", "挑一只皮肤的团子：", skins, 0, False)
+            except Exception:
+                return
+            if not ok or not pick:
+                return
+            if partners.count() >= pet_extra.MAX_PARTNERS:
+                self.core.hint("最多只能有 %d 只伙伴哦～"
+                               % pet_extra.MAX_PARTNERS)
+                return
+            added = partners.summon([pick])
+            if added:
+                self.core.hint("「%s」来啦！" % pick)
+                partners.greet(pick)
+            else:
+                self.core.hint("「%s」已经在桌面上啦～" % pick)
+
+        def _partner_dismiss(self, skin):
+            try:
+                if partners and partners.dismiss(skin):
+                    self.core.hint("「%s」回家了" % skin)
+            except Exception:
+                pass
+
+        def _partner_all_home(self):
+            try:
+                n = partners.dismiss_all() if partners else 0
+                self.core.hint("伙伴们都回家啦" if n else "本来就没有伙伴哦～")
+            except Exception:
+                pass
+
+        def _partner_play(self):
+            try:
+                if partners:
+                    partners.play_together()
+            except Exception:
+                pass
+
+        def _partner_self_home(self):
+            """伙伴自己说「我回家啦」，然后关掉自己。"""
+            try:
+                self.core.hint("我回家啦～")
+            except Exception:
+                pass
+            QTimer.singleShot(600, self.close)
+
         # ---------- 菜单 ----------
         def _fill_menu(self, m, tray=False):
-            hungry = core.satiety < CFG["hungry_threshold"]
-            focus_active = core.focus_active()
-            focus_left = core.focus_left() if focus_active else 0
+            hungry = self.core.satiety < CFG["hungry_threshold"]
+            focus_active = self.core.focus_active()
+            focus_left = self.core.focus_left() if focus_active else 0
+
+            # v1.11.0：伙伴的菜单精简版——只保留互动和「回家」
+            if self.companion:
+                head = QAction("%s · %s" % (self.core.name, self.core.skin), m)
+                head.setEnabled(False)
+                m.addAction(head)
+                m.addSeparator()
+                act_pfeed = QAction("喂食", m)
+                act_pfeed.triggered.connect(self.do_feed)
+                m.addAction(act_pfeed)
+                act_pplay = QAction("逗一逗", m)
+                act_pplay.triggered.connect(self.do_play)
+                m.addAction(act_pplay)
+                act_ppet = QAction("摸摸我", m)
+                act_ppet.triggered.connect(self.do_pet)
+                m.addAction(act_ppet)
+                act_pwalk = QAction("去散散步", m)
+                act_pwalk.triggered.connect(self.do_walk)
+                m.addAction(act_pwalk)
+                m.addSeparator()
+                act_phome = QAction("我回家啦", m)
+                act_phome.triggered.connect(self._partner_self_home)
+                m.addAction(act_phome)
+                return
 
             # 出门在外时的精简菜单
-            if core.away and not tray:
+            if self.core.away and not tray:
                 act_home = QAction("回家", m)
                 act_home.triggered.connect(go_home)
                 m.addAction(act_home)
                 m.addSeparator()
                 act_sound = QAction("提示音", m)
                 act_sound.setCheckable(True)
-                act_sound.setChecked(not core.muted)
+                act_sound.setChecked(not self.core.muted)
                 act_sound.triggered.connect(self.toggle_sound)
                 m.addAction(act_sound)
                 act_quit = QAction("退出", m)
@@ -5740,7 +5885,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             if tray:
                 head = "%s · 饱食度 %d · %s" % (
-                    core.name, int(core.satiety), core.mood)
+                    self.core.name, int(self.core.satiety), self.core.mood)
                 if focus_active:
                     head += " · 专注 %d:%02d" % (
                         focus_left // 60, focus_left % 60)
@@ -5748,12 +5893,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 header.setEnabled(False)
                 m.addAction(header)
                 meta = QAction("小鱼干 ×%d · 连续签到 %d 天" % (
-                    int(core.snacks), int(core.checkin_streak)), m)
+                    int(self.core.snacks), int(self.core.checkin_streak)), m)
                 meta.setEnabled(False)
                 m.addAction(meta)
                 m.addSeparator()
 
-            if core.away:
+            if self.core.away:
                 act_home = QAction("回家", m)
                 act_home.triggered.connect(go_home)
                 m.addAction(act_home)
@@ -5763,22 +5908,22 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_feed.triggered.connect(self.do_feed)
             m.addAction(act_feed)
 
-            if core.snacks > 0:
-                snack_text = "喂零食（小鱼干 ×%d）" % int(core.snacks)
+            if self.core.snacks > 0:
+                snack_text = "喂零食（小鱼干 ×%d）" % int(self.core.snacks)
             else:
                 snack_text = "喂零食（小鱼干不够）"
             act_snack = QAction(snack_text, m)
-            act_snack.setEnabled(core.snacks > 0)
+            act_snack.setEnabled(self.core.snacks > 0)
             act_snack.triggered.connect(self.do_feed_snack)
             m.addAction(act_snack)
 
-            if core.can_checkin():
+            if self.core.can_checkin():
                 checkin_text = "每日签到（小鱼干 +%d）" % CFG["checkin_snacks"]
             else:
                 checkin_text = "今日已签到 · 连续 %d 天" % max(
-                    1, int(core.checkin_streak))
+                    1, int(self.core.checkin_streak))
             act_checkin = QAction(checkin_text, m)
-            act_checkin.setEnabled(core.can_checkin())
+            act_checkin.setEnabled(self.core.can_checkin())
             act_checkin.triggered.connect(self.do_checkin)
             m.addAction(act_checkin)
 
@@ -5797,44 +5942,44 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             act_counsel = QAction("心理辅导模式", m)
             act_counsel.setCheckable(True)
-            act_counsel.setChecked(core.ai_mode == "counsel")
+            act_counsel.setChecked(self.core.ai_mode == "counsel")
             act_counsel.triggered.connect(toggle_counsel)
             m.addAction(act_counsel)
 
             # —— v1.7.x：学习 / 社交 / 搜索模式（本地分支移植）——
             act_study = QAction("学习模式", m)
             act_study.setCheckable(True)
-            act_study.setChecked(core.ai_mode == "study")
+            act_study.setChecked(self.core.ai_mode == "study")
             act_study.triggered.connect(toggle_study)
             m.addAction(act_study)
 
             act_local = QAction("本地模式（Ollama·免Key）", m)
             act_local.setCheckable(True)
-            act_local.setChecked(core.ai_mode == "local")
+            act_local.setChecked(self.core.ai_mode == "local")
             act_local.triggered.connect(toggle_local)
             m.addAction(act_local)
 
             act_social = QAction("社交模式", m)
             act_social.setCheckable(True)
-            act_social.setChecked(core.ai_mode == "social")
+            act_social.setChecked(self.core.ai_mode == "social")
             act_social.triggered.connect(toggle_social)
             m.addAction(act_social)
 
             act_power = QAction("权限模式", m)
             act_power.setCheckable(True)
-            act_power.setChecked(core.ai_mode == "power")
+            act_power.setChecked(self.core.ai_mode == "power")
             act_power.triggered.connect(toggle_power)
             m.addAction(act_power)
 
             act_search = QAction("搜索模式", m)
             act_search.setCheckable(True)
-            act_search.setChecked(core.search_mode)
+            act_search.setChecked(self.core.search_mode)
             act_search.triggered.connect(toggle_search)
             m.addAction(act_search)
 
             act_overlap = QAction("重叠模式", m)
             act_overlap.setCheckable(True)
-            act_overlap.setChecked(core._overlap_active())
+            act_overlap.setChecked(self.core._overlap_active())
             act_overlap.triggered.connect(toggle_overlap)
             m.addAction(act_overlap)
 
@@ -5844,36 +5989,36 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             act_mood_report = QAction("本周心情报告", m)
             act_mood_report.triggered.connect(
-                lambda: append_lines(core.mood_report_lines()))
+                lambda: append_lines(self.core.mood_report_lines()))
             m.addAction(act_mood_report)
 
             act_study_note = QAction("我的学习笔记", m)
             act_study_note.triggered.connect(
-                lambda: append_lines(core.study_note_lines(12)))
+                lambda: append_lines(self.core.study_note_lines(12)))
             m.addAction(act_study_note)
 
-            if core.study_notes:
+            if self.core.study_notes:
                 act_study_clear = QAction("清空学习笔记", m)
-                act_study_clear.triggered.connect(core.clear_study_notes)
+                act_study_clear.triggered.connect(self.core.clear_study_notes)
                 m.addAction(act_study_clear)
 
             act_social_note = QAction("我的社交笔记", m)
             act_social_note.triggered.connect(
-                lambda: append_lines(core.social_note_lines(12)))
+                lambda: append_lines(self.core.social_note_lines(12)))
             m.addAction(act_social_note)
 
-            if core.social_notes:
+            if self.core.social_notes:
                 act_social_clear = QAction("清空社交笔记", m)
-                act_social_clear.triggered.connect(core.clear_social_notes)
+                act_social_clear.triggered.connect(self.core.clear_social_notes)
                 m.addAction(act_social_clear)
 
             act_social_tip = QAction("社交小练习", m)
-            act_social_tip.triggered.connect(core.social_tip)
+            act_social_tip.triggered.connect(self.core.social_tip)
             m.addAction(act_social_tip)
 
-            if core.ai_key:
+            if self.core.ai_key:
                 act_fkey = QAction("忘记 AI Key", m)
-                act_fkey.triggered.connect(core.forget_key)
+                act_fkey.triggered.connect(self.core.forget_key)
                 m.addAction(act_fkey)
             m.addSeparator()
 
@@ -5883,7 +6028,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             act_auto_walk = QAction("自动散步", m)
             act_auto_walk.setCheckable(True)
-            act_auto_walk.setChecked(core.auto_walk)
+            act_auto_walk.setChecked(self.core.auto_walk)
             act_auto_walk.triggered.connect(self.toggle_auto_walk)
             m.addAction(act_auto_walk)
 
@@ -5897,56 +6042,56 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             m.addAction(act_gallery)
 
             sub = m.addMenu("串门")
-            for p in core.net_peers[:12]:
+            for p in self.core.net_peers[:12]:
                 label = "%s（%s）" % (p.get("host", ""),
                                      "暗号好友" if p.get("mqtt")
                                      else p.get("ip", ""))
                 act_p = QAction(label, sub)
                 act_p.triggered.connect(
-                    lambda checked=False, pp=p: core._visit_peer(pp))
+                    lambda checked=False, pp=p: self.core._visit_peer(pp))
                 sub.addAction(act_p)
-            if not core.net_peers:
+            if not self.core.net_peers:
                 act_none = QAction("（还没发现邻居…）", sub)
                 act_none.setEnabled(False)
                 sub.addAction(act_none)
             sub.addSeparator()
 
-            room_label = ("串门暗号：%s" % core.net_room) if core.net_room \
+            room_label = ("串门暗号：%s" % self.core.net_room) if self.core.net_room \
                 else "设置串门暗号…（跨城市串门）"
             act_room = QAction(room_label, sub)
             act_room.triggered.connect(open_room_dialog)
             sub.addAction(act_room)
-            if core.net_room:
+            if self.core.net_room:
                 act_room_off = QAction("退出暗号房间", sub)
-                act_room_off.triggered.connect(core.leave_room)
+                act_room_off.triggered.connect(self.core.leave_room)
                 sub.addAction(act_room_off)
             sub.addSeparator()
             act_refresh = QAction("刷新邻居列表", sub)
-            act_refresh.triggered.connect(lambda: core.hint("正在找邻居…"))
+            act_refresh.triggered.connect(lambda: self.core.hint("正在找邻居…"))
             sub.addAction(act_refresh)
             act_allow = QAction("允许串门", sub)
             act_allow.setCheckable(True)
-            act_allow.setChecked(core.allow_visit)
+            act_allow.setChecked(self.core.allow_visit)
             act_allow.triggered.connect(
-                lambda: core.set_allow_visit(not core.allow_visit))
+                lambda: self.core.set_allow_visit(not self.core.allow_visit))
             sub.addAction(act_allow)
 
-            if core.guest:
+            if self.core.guest:
                 act_send = QAction("送客", m)
-                act_send.triggered.connect(core.nm.send_guest_away)
+                act_send.triggered.connect(self.core.nm.send_guest_away)
                 m.addAction(act_send)
             m.addSeparator()
 
             if not tray:
                 info = QAction("饱食度：%d / 100%s" % (
-                    int(core.satiety), "（饿坏了）" if hungry else ""), m)
+                    int(self.core.satiety), "（饿坏了）" if hungry else ""), m)
                 info.setEnabled(False)
                 m.addAction(info)
-                mood_info = QAction("心情：%s" % core.mood, m)
+                mood_info = QAction("心情：%s" % self.core.mood, m)
                 mood_info.setEnabled(False)
                 m.addAction(mood_info)
                 snack_info = QAction("小鱼干：×%d · 连续签到 %d 天" % (
-                    int(core.snacks), int(core.checkin_streak)), m)
+                    int(self.core.snacks), int(self.core.checkin_streak)), m)
                 snack_info.setEnabled(False)
                 m.addAction(snack_info)
                 m.addSeparator()
@@ -5973,18 +6118,18 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             for skin_name in SKINS:
                 act_skin = QAction(skin_name, skin_menu)
                 act_skin.setCheckable(True)
-                act_skin.setChecked(core.skin == skin_name)
+                act_skin.setChecked(self.core.skin == skin_name)
                 act_skin.triggered.connect(
                     lambda checked=False, name=skin_name: self.apply_skin(name))
                 skin_menu.addAction(act_skin)
 
             # —— v1.10.0：自制皮肤 ——
-            if core.custom_skins:
+            if self.core.custom_skins:
                 skin_menu.addSeparator()
-                for cname in sorted(core.custom_skins):
+                for cname in sorted(self.core.custom_skins):
                     act_cs = QAction(cname, skin_menu)
                     act_cs.setCheckable(True)
-                    act_cs.setChecked(core.skin == cname)
+                    act_cs.setChecked(self.core.skin == cname)
                     act_cs.triggered.connect(
                         lambda checked=False, n=cname: self.apply_skin(n))
                     skin_menu.addAction(act_cs)
@@ -6007,9 +6152,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             m.addAction(act_sticker)
 
             act_proactive = QAction("主动开口：%s" % (
-                "开" if core.proactive_enabled else "关"), m)
+                "开" if self.core.proactive_enabled else "关"), m)
             act_proactive.setCheckable(True)
-            act_proactive.setChecked(core.proactive_enabled)
+            act_proactive.setChecked(self.core.proactive_enabled)
             act_proactive.triggered.connect(
                 lambda checked=False: self.toggle_proactive())
             m.addAction(act_proactive)
@@ -6023,6 +6168,36 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_check_update.triggered.connect(self.check_update)
             m.addAction(act_check_update)
 
+            # —— v1.11.0：伙伴 ——
+            if not self.companion:
+                pmenu = m.addMenu("伙伴")
+                here = []
+                try:
+                    here = list(partners.wins.keys()) if partners else []
+                except Exception:
+                    here = []
+                if here:
+                    for skin in here:
+                        act_p = QAction("「%s」回家" % skin, pmenu)
+                        act_p.triggered.connect(
+                            lambda checked=False, s=skin:
+                            self._partner_dismiss(s))
+                        pmenu.addAction(act_p)
+                    pmenu.addSeparator()
+                    act_play = QAction("一起玩！", pmenu)
+                    act_play.triggered.connect(self._partner_play)
+                    pmenu.addAction(act_play)
+                else:
+                    act_none = QAction("还没有伙伴…", pmenu)
+                    act_none.setEnabled(False)
+                    pmenu.addAction(act_none)
+                act_summon = QAction("召唤新伙伴…", pmenu)
+                act_summon.triggered.connect(self._partner_summon_menu)
+                pmenu.addAction(act_summon)
+                act_allhome = QAction("伙伴们都回家", pmenu)
+                act_allhome.triggered.connect(self._partner_all_home)
+                pmenu.addAction(act_allhome)
+
             game_menu = m.addMenu("房间小游戏")
             act_grace = QAction("赛跑（30 秒）", game_menu)
             act_grace.triggered.connect(lambda: self.start_game("race"))
@@ -6034,7 +6209,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_gstop = QAction("结束游戏", game_menu)
             act_gstop.triggered.connect(self.stop_game)
             game_menu.addAction(act_gstop)
-            if not core.net_room:
+            if not self.core.net_room:
                 game_hint = QAction("（先加入暗号房间才能联机）", game_menu)
                 game_hint.setEnabled(False)
                 game_menu.addAction(game_hint)
@@ -6064,41 +6239,41 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             act_sound = QAction("提示音", m)
             act_sound.setCheckable(True)
-            act_sound.setChecked(not core.muted)
+            act_sound.setChecked(not self.core.muted)
             act_sound.triggered.connect(self.toggle_sound)
             m.addAction(act_sound)
 
             act_top = QAction("总在最前", m)
             act_top.setCheckable(True)
-            act_top.setChecked(core.topmost)
+            act_top.setChecked(self.core.topmost)
             act_top.triggered.connect(self.toggle_top)
             m.addAction(act_top)
 
             act_night = QAction("夜间打盹", m)
             act_night.setCheckable(True)
-            act_night.setChecked(core.night_mode)
+            act_night.setChecked(self.core.night_mode)
             act_night.triggered.connect(self.toggle_night)
             m.addAction(act_night)
 
             act_click = QAction("透明区域点击穿透", m)
             act_click.setCheckable(True)
-            act_click.setChecked(core.click_through)
+            act_click.setChecked(self.core.click_through)
             act_click.triggered.connect(self.toggle_click_through)
             m.addAction(act_click)
 
             act_eco = QAction("省电模式", m)
             act_eco.setCheckable(True)
-            act_eco.setChecked(core.eco_mode)
+            act_eco.setChecked(self.core.eco_mode)
             act_eco.triggered.connect(self.toggle_eco)
             m.addAction(act_eco)
 
             act_water = QAction("喝水提醒", m)
             act_water.setCheckable(True)
-            act_water.setChecked(core.water_reminder)
+            act_water.setChecked(self.core.water_reminder)
             act_water.triggered.connect(self.toggle_water)
             m.addAction(act_water)
 
-            act_drink = QAction("我喝水啦（今日 %d 杯）" % int(core.water_today), m)
+            act_drink = QAction("我喝水啦（今日 %d 杯）" % int(self.core.water_today), m)
             act_drink.triggered.connect(self.do_drink_water)
             m.addAction(act_drink)
             m.addSeparator()
@@ -6125,10 +6300,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def contextMenuEvent(self, e):
             # v1.9.0 界面版：右键不再弹长菜单，改为打开菜单面板
             self._apply_ignore_mouse(False)
+            if self.companion:
+                # 伙伴有自己的精简菜单，不打开主团子的大面板
+                m = QMenu(self)
+                self._fill_menu(m, tray=False)
+                m.exec(self.mapToGlobal(e.globalPos()))
+                return
             open_panel()
 
         def closeEvent(self, e):
-            core.save_state(self.x(), self.y())
+            self.core.save_state(self.x(), self.y())
             if self._tray is not None:
                 self.hide_pet()
                 e.ignore()
@@ -6136,10 +6317,185 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 super().closeEvent(e)
 
     # =============================================================
+    #  v1.11.0：伙伴（召唤多只团子一起玩）
+    # =============================================================
+    class PartnerManager:
+        """管理在场的伙伴。
+
+        每只伙伴 = 一个独立的 PetCore（自己的存档）+ 一个 PetWindow。
+        伙伴和主团子共享同一套渲染管线与皮肤表，只是皮肤不同。
+        """
+
+        def __init__(self, host):
+            self.host = host                  # 主团子的 PetWindow
+            self.wins = {}                    # {skin: PetWindow}
+            self.cores = {}                   # {skin: PetCore}
+            self.roster = []                  # [{skin, name}, ...]
+
+        # ---------- 可用皮肤 ----------
+        def available_skins(self) -> list:
+            """内置毛色 + 自制皮肤，全部可当伙伴。"""
+            out = list(SKINS.keys())
+            try:
+                out.extend(sorted((self.host.core.custom_skins or {}).keys()))
+            except Exception:
+                pass
+            return out
+
+        # ---------- 召唤 ----------
+        def summon(self, skins: list) -> int:
+            """召唤一批伙伴，返回实际新增的数量。"""
+            added = 0
+            for skin in skins:
+                if self.count() >= pet_extra.MAX_PARTNERS:
+                    break
+                if skin in self.wins:
+                    # 同一只伙伴已经在了 —— 把它叫回来挥挥手
+                    self._wave(self.wins[skin])
+                    continue
+                if self._create(skin):
+                    added += 1
+            self._save_roster()
+            return added
+
+        def _create(self, skin: str) -> bool:
+            """真正建一只新伙伴。"""
+            try:
+                name = pet_extra.companion_name(
+                    skin, [r.get("name") for r in self.roster])
+                state_file = pet_extra.partner_state_file(DATA_DIR, skin)
+                # uitest 时不落盘，别把测试数据写进用户真实目录
+                pcore = PetCore(quiet=True, persist=not self.host.uitest,
+                                state_file=state_file, companion=True)
+                # 用 set_skin 走完整路径：内置皮肤换染色倍率，
+                # 自制皮肤还要把底图换成那张图片（set_skin 会一并处理）
+                try:
+                    pcore.set_skin(skin)
+                except Exception:
+                    pcore.skin = skin
+                pcore.name = name
+                pcore.state["skin"] = pcore.skin
+                pcore.state["name"] = name
+                pcore.custom_skin = ""
+                pcore.muted = True        # 伙伴不响，省得几只一起叫
+                pwin = PetWindow(pcore, companion=True,
+                                 uitest=self.host.uitest)
+                pwin.setWindowTitle("团子伙伴 · %s" % name)
+                # 放在主团子旁边，错开一点，别叠在一起
+                self._place_near_host(pwin)
+                pwin.show()
+                pwin._sync_timer(force=True)
+                self.wins[skin] = pwin
+                self.cores[skin] = pcore
+                self.roster.append({"skin": skin, "name": name})
+                return True
+            except Exception as e:
+                # 别把错误吞掉——排查时最费时间的就是这个。
+                # 打包后是 windowed 模式，print 到不了控制台，
+                # 所以同时写进日志文件。
+                _msg = "partner create failed (%s): %s" % (skin, e)
+                print("  " + _msg)
+                try:
+                    import traceback
+                    _tb = traceback.format_exc()
+                    _log = os.path.join(DATA_DIR, "partner_debug.log")
+                    with open(_log, "a", encoding="utf-8") as _f:
+                        _f.write(_msg + "\n" + _tb + "\n")
+                except Exception:
+                    pass
+                return False
+
+        def _place_near_host(self, pwin):
+            """把伙伴放在主团子旁边的空位上。"""
+            try:
+                scr = screen_at(QCursor.pos()) or QGuiApplication.primaryScreen()
+                if scr is None:
+                    scr = QGuiApplication.primaryScreen()
+                geo = scr.availableGeometry()
+                hx, hy = self.host.x(), self.host.y()
+                idx = len(self.wins)
+                offset = 40 + idx * 46
+                x = hx - offset
+                y = hy + offset
+                x, y = clamp_to_screen(x, y, pwin.logical_w, pwin.logical_h, scr)
+                pwin.move(x, y)
+            except Exception:
+                pass
+
+        def _wave(self, pwin):
+            """已经存在的伙伴被再次召唤时，跳一下打个招呼。"""
+            try:
+                pwin.core.jump()
+                pwin.core.hint(random.choice(pet_extra.PARTNER_GREETINGS))
+            except Exception:
+                pass
+
+        # ---------- 管理 ----------
+        def count(self) -> int:
+            return len(self.wins)
+
+        def dismiss(self, skin: str) -> bool:
+            """让一只伙伴回家。"""
+            pwin = self.wins.pop(skin, None)
+            if pwin is None:
+                return False
+            try:
+                pwin.core.save_state(pwin.x(), pwin.y())
+                pwin.close()
+                pwin.deleteLater()
+            except Exception:
+                pass
+            self.cores.pop(skin, None)
+            self.roster = [r for r in self.roster if r.get("skin") != skin]
+            self._save_roster()
+            return True
+
+        def dismiss_all(self) -> int:
+            """伙伴们都回家。"""
+            n = len(self.wins)
+            for skin in list(self.wins.keys()):
+                self.dismiss(skin)
+            return n
+
+        def _save_roster(self):
+            try:
+                if getattr(self.host, "uitest", False):
+                    return          # 自检不写用户真实目录
+                pet_extra.save_roster(DATA_DIR, self.roster)
+            except Exception:
+                pass
+
+        # ---------- 互动 ----------
+        def play_together(self):
+            """「一起玩」：所有伙伴和主团子一起跳一下。"""
+            try:
+                self.host.core.jump()
+                self.host.core.hint("大家一起跳！")
+            except Exception:
+                pass
+            for pwin in self.wins.values():
+                try:
+                    pwin.core.jump()
+                    pwin.core.hint(random.choice(pet_extra.PARTNER_HINTS))
+                except Exception:
+                    pass
+
+        def greet(self, skin: str):
+            """主团子跟一只新伙伴打招呼。"""
+            pcore = self.cores.get(skin)
+            if pcore is None:
+                return
+            try:
+                pcore.hint(random.choice(pet_extra.PARTNER_GREETINGS))
+            except Exception:
+                pass
+
+    # =============================================================
     #  菜单面板（v1.9.0 界面版：右键长菜单 → 面板）
     # =============================================================
     panel_win = None
     ledger_win = None
+    partners = None            # v1.11.0：伙伴管理器
 
     class PanelWindow(QWidget):
         """右键菜单的面板替代：主页 / 串门 / 皮肤 / 伙伴四页。"""
@@ -6515,6 +6871,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
         # ---------- 伙伴页 ----------
         def _build_buddies_page(self):
+            """v1.11.0：召唤伙伴。
+
+            上面是「在场」的伙伴，下面是可以召唤的皮肤网格。
+            点一个皮肤 → 召唤一只该皮肤的伙伴（同一皮肤再点是把它叫回来）。
+            """
             page = QWidget(self)
             grid = QGridLayout(page)
             grid.setContentsMargins(2, 2, 2, 2)
@@ -6522,31 +6883,127 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             grid.setColumnStretch(0, 1)
             grid.setColumnStretch(1, 1)
             r = 0
-            self._add_btn(page, grid, r, 0, "叫小绿出来",
-                          lambda: self._partner_hint("小绿"),
-                          tip="伙伴桌宠（Windows 版）")
-            self._add_btn(page, grid, r, 1, "叫大虎出来",
-                          lambda: self._partner_hint("大虎"))
+
+            # ---------- 在场的伙伴 ----------
+            head = QLabel("在场的伙伴", page)
+            head.setStyleSheet("font-size: 13px; font-weight: 600;")
+            grid.addWidget(head, r, 0, 1, 2)
             r += 1
-            self._add_btn(page, grid, r, 0, "叫小耄出来",
-                          lambda: self._partner_hint("小耄"))
-            self._add_btn(page, grid, r, 1, "伙伴们都回家",
-                          lambda: self._partner_hint(None))
+
+            here = []
+            try:
+                here = list(partners.wins.keys()) if partners else []
+            except Exception:
+                here = []
+            if here:
+                cols = 3
+                for i, skin in enumerate(here):
+                    name = ""
+                    try:
+                        name = partners.cores[skin].name
+                    except Exception:
+                        name = skin
+                    b = QPushButton("%s·%s" % (name, skin), page)
+                    b.setMinimumHeight(36)
+                    b.setToolTip("点一下让「%s」回家" % name)
+                    b.clicked.connect(
+                        lambda checked=False, s=skin:
+                        self._run(lambda: self._dismiss_partner(s), True))
+                    grid.addWidget(b, r + i // cols, i % cols)
+                    self._buttons.append(b)
+                r += (len(here) + cols - 1) // cols
+                self._add_btn(page, grid, r, 0, "一起玩！",
+                              lambda: self._play_together(),
+                              tip="所有伙伴和团子一起跳一下")
+                self._add_btn(page, grid, r, 1, "伙伴们都回家",
+                              lambda: self._dismiss_all_partners())
+                r += 1
+            else:
+                note = QLabel("还没有伙伴哦～下面挑个喜欢的皮肤，把它叫出来！",
+                              page)
+                note.setWordWrap(True)
+                grid.addWidget(note, r, 0, 1, 2)
+                r += 1
+
+            # ---------- 可召唤的皮肤 ----------
+            head2 = QLabel("召唤一只新伙伴", page)
+            head2.setStyleSheet("font-size: 13px; font-weight: 600;")
+            grid.addWidget(head2, r, 0, 1, 2)
             r += 1
-            note = QLabel("macOS 版还没有伙伴；小绿 / 大虎 / 小耄"
-                          "住在 Windows 版里哦～", page)
-            note.setWordWrap(True)
-            grid.addWidget(note, r, 0, 1, 2)
-            r += 1
+
+            cols = 3
+            skins = []
+            try:
+                skins = partners.available_skins() if partners else []
+            except Exception:
+                skins = []
+            for i, skin in enumerate(skins):
+                text = ("✓ " + skin) if skin in here else skin
+                b = QPushButton(text, page)
+                b.setMinimumHeight(34)
+                b.setToolTip("召唤一只「%s」" % skin)
+                # 内置皮肤给个真实上色的缩略图，跟皮肤页一致
+                try:
+                    mult = SKINS.get(skin)
+                    if mult:
+                        thumb = core._tinted(*mult, skinless=True)
+                        t = thumb.copy()
+                        t.thumbnail((36, 26), Image.LANCZOS)
+                        qimg = QImage(t.tobytes("raw", "RGBA"),
+                                      t.width, t.height, t.width * 4,
+                                      QImage.Format.Format_RGBA8888).copy()
+                        b.setIcon(QIcon(QPixmap.fromImage(qimg)))
+                        b.setIconSize(QtCore.QSize(36, 26))
+                except Exception:
+                    pass
+                b.clicked.connect(
+                    lambda checked=False, n=skin:
+                    self._run(lambda: self._summon_partner(n), True))
+                grid.addWidget(b, r + i // cols, i % cols)
+                self._buttons.append(b)
+            r += (len(skins) + cols - 1) // cols if skins else 0
+
             self._add_back(page, grid, r)
             self._finish_page(3, page)
 
-        def _partner_hint(self, who):
-            if who:
-                core.hint("macOS 版还没有「%s」，它在 Windows 版里玩哦～"
-                          % who)
-            else:
-                core.hint("伙伴们都在 Windows 版里，这边还没有它们～")
+        def _summon_partner(self, skin):
+            """召唤一只指定皮肤的伙伴。"""
+            if partners is None:
+                return
+            try:
+                if partners.count() >= pet_extra.MAX_PARTNERS:
+                    core.hint("最多只能有 %d 只伙伴哦～"
+                              % pet_extra.MAX_PARTNERS)
+                    return
+                added = partners.summon([skin])
+                if added:
+                    core.hint("「%s」来啦！" % skin)
+                    partners.greet(skin)
+                else:
+                    core.hint("「%s」已经在桌面上啦～" % skin)
+            except Exception:
+                core.hint("叫不出伙伴…")
+
+        def _dismiss_partner(self, skin):
+            try:
+                if partners and partners.dismiss(skin):
+                    core.hint("「%s」回家了" % skin)
+            except Exception:
+                pass
+
+        def _dismiss_all_partners(self):
+            try:
+                n = partners.dismiss_all() if partners else 0
+                core.hint("伙伴们都回家啦" if n else "本来就没有伙伴哦～")
+            except Exception:
+                pass
+
+        def _play_together(self):
+            try:
+                if partners:
+                    partners.play_together()
+            except Exception:
+                pass
 
         # ---------- 自检用 ----------
         def _all_buttons(self):
@@ -6683,7 +7140,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     app.aboutToQuit.connect(_stop_net)
 
-    win = PetWindow()
+    win = PetWindow(core, uitest=uitest)
+
+    # ---------- v1.11.0：伙伴管理器 ----------
+    partners = PartnerManager(win)
 
     def on_quit():
         # 隐藏期间计时器停着，退出前把这笔“离开时间”补上
@@ -6693,6 +7153,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         except Exception:
             pass
         core.save_state(win.x(), win.y())
+        # v1.11.0：主团子退出时，伙伴也一起回家（各自存档）
+        try:
+            if partners is not None:
+                partners.dismiss_all()
+        except Exception:
+            pass
 
     app.aboutToQuit.connect(on_quit)
 
@@ -7033,12 +7499,56 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                       panel_win.height())
                 panel_win._close()
 
+        # ---------- v1.11.0：伙伴 ----------
+        def partner_test():
+            """召唤两只伙伴，验证它们有独立窗口 / 独立存档 / 独立皮肤。"""
+            try:
+                skins = partners.available_skins()
+                picks = pet_extra.pick_partner_skins(skins, 2)
+                added = partners.summon(picks)
+                app.processEvents()
+                app.processEvents()
+                print("  partners summoned:", added,
+                      "->", list(partners.wins.keys()))
+                for skin, pwin in partners.wins.items():
+                    pwin.core.render().save(
+                        os.path.join(out, "uitest_partner_%s.png" % skin))
+                ok_count = (partners.count() == len(picks))
+                ok_skin = all(c.skin == s
+                               for s, c in partners.cores.items())
+                # 自检模式下不落盘，所以存档文件本来就不该存在
+                if getattr(win, "uitest", False):
+                    ok_file = not any(os.path.isfile(
+                        pet_extra.partner_state_file(DATA_DIR, s))
+                        for s in partners.cores)
+                else:
+                    ok_file = all(os.path.isfile(
+                        pet_extra.partner_state_file(DATA_DIR, s))
+                        for s in partners.cores)
+                ok_comp = all(c.companion for c in partners.cores.values())
+                ok_net = not any(c.net_enabled for c in partners.cores.values())
+                print("  partner checks: count=%s skin=%s file=%s "
+                      "companion=%s nonet=%s"
+                      % (ok_count, ok_skin, ok_file, ok_comp, ok_net))
+                # 一起玩：所有伙伴 + 主团子一起跳
+                partners.play_together()
+                app.processEvents()
+                print("  play together ok:", True)
+                # 遣散
+                n = partners.dismiss_all()
+                app.processEvents()
+                print("  partners dismissed:", n,
+                      "-> remaining", partners.count())
+            except Exception as e:
+                print("  partner test FAILED:", e)
+
         QTimer.singleShot(5450, test_hide)
         QTimer.singleShot(5650, test_show)
         QTimer.singleShot(5800, panel_shot)
-        QTimer.singleShot(5950, quit_app)
+        QTimer.singleShot(5950, partner_test)
+        QTimer.singleShot(6300, quit_app)
         # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检
-        QTimer.singleShot(6800, lambda: (
+        QTimer.singleShot(7200, lambda: (
             print("  uitest watchdog exit"), sys.stdout.flush(), os._exit(0)))
 
     code = app.exec()
@@ -7058,7 +7568,35 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 #  入口
 # =============================================================
 def selftest():
-    """无界面自检：渲染几个关键状态的帧，确认移植逻辑正常。"""
+    """无界面自检：渲染几个关键状态的帧，确认移植逻辑正常。
+
+    v1.11.0：自检必须封闭——先切到临时数据目录再跑。
+    以前这里直接用真实 DATA_DIR，导致用户存档里的任意状态
+    （比如 overlap_mode）会污染断言，自检结果不可复现。
+    """
+    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE, STUDY_FILE, SOCIAL_FILE
+    import shutil
+    import tempfile
+    _saved = (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE,
+              STUDY_FILE, SOCIAL_FILE)
+    _tmp = tempfile.mkdtemp(prefix="deskcat_selftest_")
+    try:
+        DATA_DIR = _tmp
+        STATE_FILE = os.path.join(_tmp, "state.json")
+        AI_FILE = os.path.join(_tmp, "ai.json")
+        JOURNAL_FILE = os.path.join(_tmp, "journal.json")
+        STUDY_FILE = os.path.join(_tmp, "study.json")
+        SOCIAL_FILE = os.path.join(_tmp, "social.json")
+        os.environ["DESKCAT_NO_NET"] = "1"
+        _selftest_body()
+    finally:
+        (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE,
+         STUDY_FILE, SOCIAL_FILE) = _saved
+        shutil.rmtree(_tmp, ignore_errors=True)
+
+
+def _selftest_body():
+    """自检主体（调用前 DATA_DIR 已指向临时目录）。"""
     core = PetCore(quiet=True, persist=False)
     core.night_mode = False
     core.force_asleep = False
@@ -7311,20 +7849,14 @@ def selftest():
     print("  mqtt support:", pet_net.HAS_MQTT)
 
     # v1.7 存档兼容：v1.4 旧档 + v1.6 新字段都能读，未知字段保存不丢
+    # v1.11.0：自检主体已在临时目录里，这里用它的子目录，
+    # 不再切换全局路径（否则会把外层的临时目录还原掉）。
     import shutil
     import tempfile
-    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE, STUDY_FILE, SOCIAL_FILE
-    saved_paths = (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE,
-                   STUDY_FILE, SOCIAL_FILE)
-    tmpdir = tempfile.mkdtemp(prefix="deskcat_selftest_")
+    tmpdir = tempfile.mkdtemp(prefix="deskcat_selftest_compat_")
     try:
-        DATA_DIR = tmpdir
-        STATE_FILE = os.path.join(tmpdir, "state.json")
-        AI_FILE = os.path.join(tmpdir, "ai.json")
-        JOURNAL_FILE = os.path.join(tmpdir, "journal.json")
-        STUDY_FILE = os.path.join(tmpdir, "study.json")
-        SOCIAL_FILE = os.path.join(tmpdir, "social.json")
-        with open(STATE_FILE, "w", encoding="utf-8") as f:
+        with open(os.path.join(tmpdir, "state.json"), "w",
+                  encoding="utf-8") as f:
             json.dump({
                 "version": 4, "name": "旧团子", "satiety": 77.0,
                 "skin": "樱花", "saved_at": time.time(),
@@ -7334,7 +7866,8 @@ def selftest():
                 "pet_color": [10, 20, 30], "net_room": "miao88",
                 "legacy_custom": "keep-me",
             }, f, ensure_ascii=False)
-        old_core = PetCore(quiet=True, persist=False)
+        old_core = PetCore(quiet=True, persist=False, state_file=os.path.join(
+            tmpdir, "state.json"))
         assert old_core.name == "旧团子"
         assert old_core.skin == "樱花"
         assert old_core.ai_mode == "counsel"
@@ -7345,7 +7878,8 @@ def selftest():
         assert 70.0 < old_core.satiety <= 77.0
         old_core.persist = True
         old_core.save_state(321, 456)
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
+        with open(os.path.join(tmpdir, "state.json"), "r",
+                  encoding="utf-8") as f:
             saved = json.load(f)
         assert saved.get("legacy_custom") == "keep-me"
         assert saved.get("version") == 5
@@ -7356,8 +7890,6 @@ def selftest():
         assert saved.get("net_room") == "MIAO88"
         assert (saved.get("x"), saved.get("y")) == (321, 456)
     finally:
-        DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE = saved_paths[:4]
-        STUDY_FILE, SOCIAL_FILE = saved_paths[4], saved_paths[5]
         shutil.rmtree(tmpdir, ignore_errors=True)
 
     # 签到 / 零食逻辑
@@ -7553,6 +8085,38 @@ def selftest():
         {"ok": False, "error": "连不上 GitHub"}, "1.10.0")
     assert "连不上" in _txt
     print("  v1.11.0 checks: update check OK")
+
+    # —— v1.11.0：伙伴 ——
+    # 存档路径：同皮肤共用一个文件，不同皮肤各一份
+    _pf = pet_extra.partner_state_file(DATA_DIR, "薄荷")
+    assert _pf.endswith(os.path.join("partners", "薄荷.json"))
+    assert pet_extra.partner_state_file(DATA_DIR, "薄荷") == _pf
+    assert pet_extra.partner_state_file(DATA_DIR, "奶油") != _pf
+    # 名字：取皮肤末字加「小」，重了加序号
+    assert pet_extra.companion_name("薄荷", []) == "小荷"
+    assert pet_extra.companion_name("薄荷", ["小荷"]) == "小荷2"
+    assert pet_extra.companion_name("薄荷", ["小荷", "小荷2"]) == "小荷3"
+    # 名单读写
+    assert pet_extra.save_roster(DATA_DIR, [{"skin": "薄荷", "name": "小荷"}])
+    _roster = pet_extra.load_roster(DATA_DIR)
+    assert len(_roster) == 1 and _roster[0]["skin"] == "薄荷"
+    # 选皮肤：优先复用已召唤的，不够再补新的
+    _avail = ["原色", "奶油", "薄荷"]
+    assert pet_extra.pick_partner_skins(_avail, 2) == ["原色", "奶油"]
+    assert pet_extra.pick_partner_skins(_avail, 2, ["薄荷"]) == ["薄荷", "原色"]
+    assert pet_extra.pick_partner_skins([], 3) == []
+    # 伙伴核心：独立存档 + 伙伴模式（不监听端口、不读私密档案）
+    _pfile = pet_extra.partner_state_file(DATA_DIR, "薄荷")
+    _pc = PetCore(quiet=True, persist=False, state_file=_pfile,
+                  companion=True)
+    assert _pc.companion is True
+    assert _pc.net_enabled is False        # 多只伙伴会抢同一个端口
+    assert _pc.nm is None
+    assert _pc.journal == []                # 不读主团子的心情日记
+    assert _pc.first_run is True            # 独立存档 → 全新
+    _pc.skin = "薄荷"
+    _pc.render()                             # 渲染得动
+    print("  v1.11.0 checks: partners OK")
 
 
 def _write_reset_state():

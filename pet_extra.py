@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.10.0"
+APP_VERSION = "1.11.0"
 
 # =============================================================
 #  通用小工具
@@ -1399,3 +1399,131 @@ def update_notice(result, current_version):
     if is_newer(ver, current_version):
         return True, "发现新版本 %s 啦！去 GitHub 下载吧～" % ver
     return True, "已经是最新版啦（%s）" % ver
+
+
+# =============================================================
+#  v1.11.0：伙伴（召唤多只团子一起玩）
+# =============================================================
+# 主团子可以召唤若干只「伙伴」——每只伙伴是同一只猫换个皮肤，
+# 有自己的窗口、自己的存档、自己的小情绪。
+# 伙伴之间互不打扰，各自在桌面上散步、说话、被你摸摸。
+#
+# 本模块只放纯逻辑（选皮肤、算存档路径、管伙伴名单），
+# 真正的窗口创建在平台层（macOS = pet_mac.py 的 Qt 窗口）。
+
+PARTNER_DIR_NAME = "partners"
+MAX_PARTNERS = 5
+
+# 伙伴的皮肤分两类：内置毛色（RGB 倍率）和自制皮肤（图片）。
+# 这里只做皮肤的合法性判断，具体可用列表由平台层传进来。
+PARTNER_GREETINGS = [
+    "我来陪你啦～",
+    "喵！我也在这里！",
+    "终于有人来陪我玩了～",
+    "我们一起玩好不好？",
+    "蹭蹭你～",
+]
+
+PARTNER_HINTS = [
+    "这里的桌面好大呀",
+    "刚才你去哪儿了？",
+    "我在这儿等你哦",
+    "一起晒太阳吧～",
+]
+
+
+def partners_dir(data_dir: str) -> str:
+    """伙伴存档目录。"""
+    return os.path.join(data_dir, PARTNER_DIR_NAME)
+
+
+def partner_state_file(data_dir: str, skin: str) -> str:
+    """某个皮肤伙伴的存档路径。
+
+    同一个皮肤共用一个存档 —— 这样「召唤薄荷」两次不会养出两只薄荷，
+    而是同一只薄荷回到上次待的地方。
+    """
+    safe = "".join(ch for ch in str(skin or "") if ch not in '\\/:*?"<>|')
+    safe = safe.strip() or "伙伴"
+    return os.path.join(partners_dir(data_dir), safe + ".json")
+
+
+def partner_roster_file(data_dir: str) -> str:
+    """伙伴名单（当前在场的有哪些伙伴）。"""
+    return os.path.join(partners_dir(data_dir), "roster.json")
+
+
+def load_roster(data_dir: str) -> list:
+    """读伙伴名单：[{skin, name}, ...]。"""
+    try:
+        with open(partner_roster_file(data_dir), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data:
+        if isinstance(item, dict) and item.get("skin"):
+            out.append({"skin": str(item.get("skin")),
+                        "name": str(item.get("name") or "团子")})
+    return out
+
+
+def save_roster(data_dir: str, roster: list) -> bool:
+    """写伙伴名单。"""
+    try:
+        os.makedirs(partners_dir(data_dir), exist_ok=True)
+        path = partner_roster_file(data_dir)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(roster, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def companion_name(skin: str, taken: list | None = None) -> str:
+    """给伙伴起个名字。
+
+    名字取皮肤名的最后一个字，前面加「小」——比如「薄荷」→「小荷」。
+    重名了就加序号：小荷、小荷2、小荷3。
+    """
+    base = str(skin or "").strip()
+    tail = base[-1] if base else "伴"
+    name = "小" + tail
+    used = set(taken or [])
+    if name not in used:
+        return name
+    idx = 2
+    while "%s%d" % (name, idx) in used:
+        idx += 1
+    return "%s%d" % (name, idx)
+
+
+def pick_partner_skins(available: list, wanted: int,
+                       already: list | None = None) -> list:
+    """从可用皮肤里挑出要召唤的伙伴皮肤。
+
+    规则：
+      · 已经被召唤过的皮肤优先复用（同一只伙伴回来，不是新开一只）
+      · 数量不足时，从可用列表里按顺序补
+      · 最多 MAX_PARTNERS 只
+    """
+    available = [str(s) for s in (available or [])]
+    if not available:
+        return []
+    already = [str(s) for s in (already or [])]
+    picked = []
+    for skin in already:
+        if skin in available and skin not in picked:
+            picked.append(skin)
+        if len(picked) >= wanted:
+            break
+    for skin in available:
+        if len(picked) >= wanted:
+            break
+        if skin not in picked:
+            picked.append(skin)
+    return picked[:max(0, int(wanted))]

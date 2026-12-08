@@ -6313,6 +6313,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if self._tray is not None:
                 self.hide_pet()
                 e.ignore()
+            elif self.companion:
+                # v1.11.0 修：伙伴关闭时只隐藏，不能真销毁。
+                # 真销毁会让窗口数归零 —— 在「菜单栏托盘不可用」的机器上
+                # （setQuitOnLastWindowClosed(True)）整个应用会跟着退出。
+                self.hide()
+                e.ignore()
             else:
                 super().closeEvent(e)
 
@@ -6385,6 +6391,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self._place_near_host(pwin)
                 pwin.show()
                 pwin._sync_timer(force=True)
+                # v1.11.0 修：伙伴也要启动点击穿透的「恢复」机制。
+                # 少了这一步，鼠标一旦移到伙伴的透明区域，窗口就进入
+                # 穿透模式并再也收不到鼠标事件 —— 表现为伙伴不能拖、不能弹跳。
+                # 主团子靠 _click_timer 每 45ms 复查 _alpha_hit 来恢复。
+                pwin._sync_click_through(force=True)
                 self.wins[skin] = pwin
                 self.cores[skin] = pcore
                 self.roster.append({"skin": skin, "name": name})
@@ -7500,8 +7511,25 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 panel_win._close()
 
         # ---------- v1.11.0：伙伴 ----------
+        def _mouse_evt(kind, gp):
+            """造一个鼠标事件（伙伴交互自检用）。"""
+            from PyQt6.QtGui import QMouseEvent
+            from PyQt6.QtCore import QEvent, QPointF
+            return QMouseEvent(kind, QPointF(gp.x(), gp.y()),
+                               QPointF(gp.x(), gp.y()),
+                               Qt.MouseButton.LeftButton,
+                               Qt.MouseButton.LeftButton,
+                               Qt.KeyboardModifier.NoModifier)
+
+        def _body_point(w):
+            """猫身大约在窗口下方 72% 处。"""
+            from PyQt6.QtCore import QPoint
+            return QPoint(w.x() + w.logical_w // 2,
+                          w.y() + int(w.logical_h * 0.72))
+
         def partner_test():
-            """召唤两只伙伴，验证它们有独立窗口 / 独立存档 / 独立皮肤。"""
+            """召唤两只伙伴，验证独立存档 / 皮肤 / 以及能不能拖动和弹跳。"""
+            from PyQt6.QtCore import QEvent, QPoint
             try:
                 skins = partners.available_skins()
                 picks = pet_extra.pick_partner_skins(skins, 2)
@@ -7530,6 +7558,53 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 print("  partner checks: count=%s skin=%s file=%s "
                       "companion=%s nonet=%s"
                       % (ok_count, ok_skin, ok_file, ok_comp, ok_net))
+
+                # —— 交互回归：不能拖、不能弹跳的那个 bug ——
+                # 伙伴必须启动点击穿透的恢复定时器：
+                # 否则鼠标移到透明区后窗口进入穿透，再也收不到鼠标事件。
+                ok_timer = []
+                ok_click = []
+                ok_drag = []
+                for skin, pwin in partners.wins.items():
+                    pwin._on_tick()
+                    app.processEvents()
+                    ok_timer.append(pwin._click_timer.isActive())
+                    # 点一下 → 应该弹跳
+                    gp = _body_point(pwin)
+                    hop0 = pwin.core.hop
+                    clicks0 = pwin.core.stats.get("clicks", 0)
+                    pwin.mousePressEvent(
+                        _mouse_evt(QEvent.Type.MouseButtonPress, gp))
+                    pwin.mouseReleaseEvent(
+                        _mouse_evt(QEvent.Type.MouseButtonRelease, gp))
+                    app.processEvents()
+                    ok_click.append(pwin.core.hop > hop0
+                                    or pwin.core.stats.get("clicks", 0)
+                                    > clicks0)
+                    # 拖一下 → 应该移动
+                    x0, y0 = pwin.x(), pwin.y()
+                    pwin.mousePressEvent(
+                        _mouse_evt(QEvent.Type.MouseButtonPress, gp))
+                    pwin.mouseMoveEvent(_mouse_evt(
+                        QEvent.Type.MouseMove,
+                        QPoint(gp.x() + 30, gp.y() + 20)))
+                    pwin.mouseMoveEvent(_mouse_evt(
+                        QEvent.Type.MouseMove,
+                        QPoint(gp.x() + 60, gp.y() + 40)))
+                    pwin.mouseReleaseEvent(_mouse_evt(
+                        QEvent.Type.MouseButtonRelease,
+                        QPoint(gp.x() + 60, gp.y() + 40)))
+                    app.processEvents()
+                    ok_drag.append(pwin.x() != x0 or pwin.y() != y0)
+                print("  partner click-timer(started):", ok_timer)
+                print("  partner click(bounce):", ok_click)
+                print("  partner drag(move):", ok_drag)
+                # 点击穿透的恢复定时器没启动 = 伙伴不能拖、不能弹跳。
+                # 这一条必须显式报出来（CI 上要能一眼看到）。
+                if not all(ok_timer):
+                    print("  !! PARTNER CLICK-THROUGH TIMER NOT STARTED"
+                          " —— 伙伴将无法拖动/弹跳")
+
                 # 一起玩：所有伙伴 + 主团子一起跳
                 partners.play_together()
                 app.processEvents()
@@ -7540,15 +7615,21 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 print("  partners dismissed:", n,
                       "-> remaining", partners.count())
             except Exception as e:
+                import traceback
                 print("  partner test FAILED:", e)
+                traceback.print_exc()
 
+        # v1.11.0：伙伴测试放在 quit_app 之前跑，且留足余量。
+        # 之前只有 350ms 间隔，系统一忙，partner_test 里的 processEvents()
+        # 会把已到期的 quit_app 定时器一起处理掉 → 应用退出 → 伙伴被遣散，
+        # 表现为「summoned: 2 -> []」的假失败。
         QTimer.singleShot(5450, test_hide)
-        QTimer.singleShot(5650, test_show)
-        QTimer.singleShot(5800, panel_shot)
-        QTimer.singleShot(5950, partner_test)
-        QTimer.singleShot(6300, quit_app)
+        QTimer.singleShot(5600, test_show)
+        QTimer.singleShot(5750, partner_test)
+        QTimer.singleShot(6300, panel_shot)
+        QTimer.singleShot(7000, quit_app)
         # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检
-        QTimer.singleShot(7200, lambda: (
+        QTimer.singleShot(8200, lambda: (
             print("  uitest watchdog exit"), sys.stdout.flush(), os._exit(0)))
 
     code = app.exec()

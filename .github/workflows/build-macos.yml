@@ -18,6 +18,24 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: 读取版本号
+        id: ver
+        run: |
+          v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "版本号: $v"
+
+      - name: 校验各处版本号一致
+        run: |
+          # version.json 是版本号的唯一真相，这一步确保所有产物源文件都跟它对齐。
+          python3 tools/sync_version.py
+
+      - name: 同步版本号到所有产物源文件
+        run: |
+          # 以 version.json 为准重写一遍，保证打出来的包一定带正确版本号。
+          python3 tools/sync_version.py --write
+          python3 tools/sync_version.py
+
       - name: 打包 + 临时签名
         env:
           SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名

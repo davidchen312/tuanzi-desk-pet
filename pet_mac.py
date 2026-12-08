@@ -1650,6 +1650,12 @@ class PetCore:
         # v1.5：头顶多留 sc(120)，给 AI 回复气泡和串门门牌腾地方
         self.win_h = self.sh + self.jump_h + sc(34) + sc(120)
         self.floor_y = self.win_h - sc(34)
+        # v1.11.0：伙伴用紧凑窗口。伙伴不需要 AI 长回复气泡，
+        # 头顶那 120px 空白留着纯属浪费屏幕 —— 一只伙伴省下 72px，
+        # 一屏就能多排一行，8 只伙伴不至于挤成一堆。
+        if self.companion:
+            self.win_h = self.sh + self.jump_h + sc(34) + sc(48)
+            self.floor_y = self.win_h - sc(34)
 
         self._tint_cache = {}
         self._sprite_cache = {}
@@ -6417,17 +6423,30 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return False
 
         def _place_near_host(self, pwin):
-            """把伙伴放在主团子旁边的空位上。"""
+            """把伙伴放在主团子旁边的空位上。
+
+            v1.11.0：以前是沿对角线排（每只偏移 46px），
+            但猫窗口有 253px 宽，46px 的偏移意味着相邻两只
+            的窗口重叠 72% —— 伙伴一多就挤成一堆，点都点不中。
+            现在改成网格：按屏幕宽度算出每行放几只，逐行往下排。
+            伙伴用紧凑窗口（省掉大气泡的预留），8 只也能排下两行。
+            """
             try:
                 scr = screen_at(QCursor.pos()) or QGuiApplication.primaryScreen()
                 if scr is None:
                     scr = QGuiApplication.primaryScreen()
                 geo = scr.availableGeometry()
-                hx, hy = self.host.x(), self.host.y()
+                hy = self.host.y()
                 idx = len(self.wins)
-                offset = 40 + idx * 46
-                x = hx - offset
-                y = hy + offset
+                # 一行放得下几只：窗口宽 + 一点间距
+                step_x = pwin.logical_w + 12
+                step_y = pwin.logical_h + 8
+                per_row = max(1, (geo.width() - 24) // step_x)
+                row = idx // per_row
+                col = idx % per_row
+                # 从屏幕左侧起排，每行往下挪一格
+                x = geo.x() + 12 + col * step_x
+                y = hy + row * step_y
                 x, y = clamp_to_screen(x, y, pwin.logical_w, pwin.logical_h, scr)
                 pwin.move(x, y)
             except Exception:
@@ -7528,16 +7547,22 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                           w.y() + int(w.logical_h * 0.72))
 
         def partner_test():
-            """召唤两只伙伴，验证独立存档 / 皮肤 / 以及能不能拖动和弹跳。"""
+            """召唤满额伙伴，验证独立存档 / 皮肤 / 上限 / 以及能不能拖动和弹跳。"""
             from PyQt6.QtCore import QEvent, QPoint
             try:
                 skins = partners.available_skins()
-                picks = pet_extra.pick_partner_skins(skins, 2)
+                picks = pet_extra.pick_partner_skins(
+                    skins, pet_extra.MAX_PARTNERS)
                 added = partners.summon(picks)
                 app.processEvents()
                 app.processEvents()
                 print("  partners summoned:", added,
                       "->", list(partners.wins.keys()))
+                # 满了之后再召唤应该被挡住
+                over = partners.summon(skins[:1])
+                app.processEvents()
+                print("  over-limit summon:", over,
+                      "(应为 0)  current:", partners.count())
                 for skin, pwin in partners.wins.items():
                     pwin.core.render().save(
                         os.path.join(out, "uitest_partner_%s.png" % skin))
@@ -7619,17 +7644,22 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 print("  partner test FAILED:", e)
                 traceback.print_exc()
 
-        # v1.11.0：伙伴测试放在 quit_app 之前跑，且留足余量。
-        # 之前只有 350ms 间隔，系统一忙，partner_test 里的 processEvents()
-        # 会把已到期的 quit_app 定时器一起处理掉 → 应用退出 → 伙伴被遣散，
-        # 表现为「summoned: 2 -> []」的假失败。
+        # v1.11.0：伙伴测试必须在 quit_app 之前跑完。
+        # 用固定毫秒数排期不可靠 —— 机器一忙，partner_test 里的
+        # processEvents() 会把已到期的 quit_app 定时器一起处理掉
+        # → 应用退出 → on_quit 遣散全部伙伴
+        # → 报成「summoned: N -> []」或「C++ object has been deleted」。
+        # 改成：partner_test 自己跑完后再安排 quit_app，彻底消除竞态。
+        def partner_then_quit():
+            partner_test()
+            QTimer.singleShot(300, quit_app)
+
         QTimer.singleShot(5450, test_hide)
         QTimer.singleShot(5600, test_show)
-        QTimer.singleShot(5750, partner_test)
-        QTimer.singleShot(6300, panel_shot)
-        QTimer.singleShot(7000, quit_app)
+        QTimer.singleShot(5750, partner_then_quit)
+        QTimer.singleShot(6900, panel_shot)
         # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检
-        QTimer.singleShot(8200, lambda: (
+        QTimer.singleShot(9000, lambda: (
             print("  uitest watchdog exit"), sys.stdout.flush(), os._exit(0)))
 
     code = app.exec()
@@ -8197,6 +8227,11 @@ def _selftest_body():
     assert _pc.first_run is True            # 独立存档 → 全新
     _pc.skin = "薄荷"
     _pc.render()                             # 渲染得动
+    # 上限：v1.11.0 从 5 提到 8
+    assert pet_extra.MAX_PARTNERS == 8
+    # 伙伴用紧凑窗口（省掉大气泡的 120px 预留），8 只才能排下两行
+    assert _pc.win_h < 388, "伙伴窗口应比主团子矮"
+    assert _pc.win_h >= 300, "伙伴窗口要留够气泡空间"
     print("  v1.11.0 checks: partners OK")
 
 

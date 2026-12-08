@@ -1412,7 +1412,9 @@ def update_notice(result, current_version):
 # 真正的窗口创建在平台层（macOS = pet_mac.py 的 Qt 窗口）。
 
 PARTNER_DIR_NAME = "partners"
-MAX_PARTNERS = 5
+# v1.11.0：上限从 5 提到 8。摆放改用网格（每行若干只），
+# 否则沿对角线排会让相邻伙伴的窗口重叠 72%，挤成一堆点不中。
+MAX_PARTNERS = 8
 
 # 伙伴的皮肤分两类：内置毛色（RGB 倍率）和自制皮肤（图片）。
 # 这里只做皮肤的合法性判断，具体可用列表由平台层传进来。

@@ -156,6 +156,13 @@ CFG = {
     "ai_bubble_max_chars": 66,
     # —— v1.7.x 心理辅导升级 / 学习 / 社交 / 搜索（本地分支 v1.7.4~v1.7.6 移植）——
     "ai_search_model": "deepseek-flash",  # 搜索模式模型（联网工具要求 deepseek-flash）
+    # v1.11.0：联网搜索的 token 预算必须给足。
+    # deepseek-flash 是「推理模型」，会先花 reasoning_tokens 想清楚再写正文。
+    # 预算不够时 reasoning 把额度吃光，正文 content 就是空的 ——
+    # 实测 max_tokens=120（默认值）时联网搜索必定返回空回复，
+    # 而团子那边「ok 但内容为空」不会显示任何东西，用户只感觉「说话没反应」。
+    # 200 能出正文但不稳，800 比较从容。
+    "ai_search_max_tokens": 800,
     "counsel_max_tokens": 150,        # 辅导模式回复长度上限
     "study_max_tokens": 320,          # 学习模式回复长度上限
     "social_max_tokens": 280,         # 社交模式回复长度上限
@@ -677,6 +684,51 @@ _OVERLAP_LABEL = {"search": "联网搜索", "study": "学习",
                   "social": "社交", "counsel": "心理辅导"}
 
 
+def _net_error_text(e):
+    """把 urllib 的异常翻译成人话。
+
+    v1.11.0：以前直接把 errno 原文甩给用户看 ——
+    「网络错误:[Errno 54] Connection reset by peer」，
+    除了开发者没人看得懂。
+    """
+    import socket
+    reason = ""
+    try:
+        reason = str(e.reason)
+    except Exception:
+        pass
+    if "11001" in reason or "getaddrinfo" in reason \
+            or isinstance(e.reason, socket.gaierror):
+        return "DNS 解析失败（没连上网或 DNS 抽风了）"
+    if isinstance(e.reason, (socket.timeout, TimeoutError)) \
+            or "timed out" in reason.lower():
+        return "连接超时"
+    # 连接被重置是常见的瞬时故障（网络抖动、代理抽风、
+    # 服务端限流后断连）。
+    if isinstance(e.reason, ConnectionResetError) \
+            or "Connection reset by peer" in reason \
+            or "errno 54" in reason.lower():
+        return "连接被对方重置（网络抖动或服务器临时抽风）"
+    if isinstance(e.reason, ConnectionRefusedError) \
+            or "Connection refused" in reason:
+        return "连不上服务器（对方拒绝了连接）"
+    if isinstance(e.reason, ssl.SSLError) or "SSL" in reason:
+        return "加密握手失败（证书或代理有问题）"
+    return "网络错误:" + (reason or "连不上 api.deepseek.com")[:60]
+
+
+def _retry_delay_for(retry_delay: float, attempt: int) -> float:
+    """重试退避：指数增长 + 随机抖动。
+
+    v1.11.0：以前是固定线性退避（1.2s / 2.4s / 3.6s），
+    对「连接被重置」这种瞬时故障太急 —— 链路还没恢复就又打上去，
+    于是几次全挂在同一个抖动的窗口里（实测 4 次全挂）。
+    抖动是为了别让多个请求卡在同一时刻一起重试，把链路再压垮。
+    """
+    delay = min(float(retry_delay) * (2 ** int(attempt)), 8.0)
+    return min(delay * (0.7 + 0.6 * random.random()), 8.0)
+
+
 def ai_chat(api_key, messages, model="deepseek-chat",
             base_url="https://api.deepseek.com", temperature=0.9,
             max_tokens=120, timeout=30.0, retries=None, retry_delay=None,
@@ -714,20 +766,6 @@ def ai_chat(api_key, messages, model="deepseek-chat",
         "Accept": "application/json",
     })
 
-    def _net_error_text(e):
-        reason = ""
-        try:
-            reason = str(e.reason)
-        except Exception:
-            pass
-        if "11001" in reason or "getaddrinfo" in reason \
-                or isinstance(e.reason, socket.gaierror):
-            return "DNS 解析失败（没连上网或 DNS 抽风了）"
-        if isinstance(e.reason, (socket.timeout, TimeoutError)) \
-                or "timed out" in reason.lower():
-            return "连接超时"
-        return "网络错误:" + (reason or "连不上 api.deepseek.com")[:60]
-
     last_err = ""
     for attempt in range(retries + 1):
         try:
@@ -736,11 +774,24 @@ def ai_chat(api_key, messages, model="deepseek-chat",
                     context=ssl.create_default_context(cafile=certifi.where())) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             try:
-                content = data["choices"][0]["message"]["content"]
+                _msg = data["choices"][0]["message"]
+                content = _msg.get("content") or ""
+                reasoning = _msg.get("reasoning_content") or ""
             except Exception:
                 return False, "错误:服务器返回了奇怪的东西（%s）" % str(
                     data.get("error", ""))[:60]
-            return True, (content or "").strip()
+            content = content.strip()
+            if not content:
+                # v1.11.0：推理模型（联网搜索用的 deepseek-flash）会先把额度
+                # 花在 reasoning 上，正文就没了。以前这里照样返回 ok=True，
+                # 而上层「ok 但内容为空」是不显示任何东西的 ——
+                # 用户只感觉「说话没反应」，比报错还难懂。
+                # 这里明确说出来，并提示怎么解决。
+                if reasoning:
+                    return False, ("我想得太久，token 额度用光了……"
+                                   "再说一次，或者先关掉联网搜索试试喵～")
+                return False, "服务器这次什么都没说……再说一次试试喵～"
+            return True, content
         except urllib.error.HTTPError as e:
             msg = ""
             try:
@@ -758,9 +809,15 @@ def ai_chat(api_key, messages, model="deepseek-chat",
         except urllib.error.URLError as e:
             last_err = _net_error_text(e)
             if attempt < retries:
-                time.sleep(retry_delay * (attempt + 1))
+                # v1.11.0：指数退避 + 随机抖动（见 _retry_delay_for）。
+                # 以前是固定线性退避（1.2s / 2.4s / 3.6s），
+                # 对「连接被重置」这种瞬时故障太急 —— 链路还没恢复就又打上去，
+                # 于是 4 次全挂在同一个抖动的窗口里。
+                time.sleep(_retry_delay_for(retry_delay, attempt))
                 continue
-            return False, "%s（试了 %d 次都没通）" % (last_err, retries + 1)
+            return False, ("%s（试了 %d 次都没通。稍后再说一句，"
+                           "或者检查下网络/代理）"
+                           % (last_err, retries + 1))
         except Exception as e:
             return False, "错误:" + str(e)[:120]
     return False, last_err or "未知网络错误"
@@ -957,11 +1014,17 @@ def ai_chat_tooluse(api_key, messages, model="deepseek-chat",
             except urllib.error.HTTPError as e:
                 return False, "HTTP %s %s" % (e.code, str(e.reason))[:80], actions
             except Exception as e:
-                last_err = "网络错误:" + str(e)[:80]
+                # v1.11.0：和人话版错误文案 + 指数退避保持一致
+                last_err = (_net_error_text(e) if isinstance(
+                    e, urllib.error.URLError) else "网络错误:" + str(e)[:80])
                 if attempt < retries:
-                    time.sleep(retry_delay * (attempt + 1))
+                    time.sleep(_retry_delay_for(retry_delay, attempt))
+                    continue
+                break
         if msg is None:
-            return False, last_err or "网络错误", actions
+            return False, ("%s（试了 %d 次都没通。稍后再说一句，"
+                           "或者检查下网络/代理）"
+                           % (last_err or "网络错误", retries + 1)), actions
         tc = msg.get("tool_calls") or []
         if not tc:
             return True, (msg.get("content") or "").strip() or "（没想好怎么回）", actions
@@ -2436,7 +2499,9 @@ class PetCore:
                 hist = self.ai_history
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
-                max_tokens = (220 if searching else CFG["ai_max_tokens"])
+                # v1.11.0：联网搜索要给足 token 预算（见 CFG 里的说明）。
+                max_tokens = (int(CFG["ai_search_max_tokens"]) if searching
+                              else CFG["ai_max_tokens"])
                 hist = self.ai_history
             # v1.9.3：重叠模式把第二模式提示词并进来（search 已并入 searching）
             if ov in ("study", "social", "counsel"):
@@ -2567,7 +2632,13 @@ class PetCore:
                 self._chat_bubble("喵？本地模型没连上…")
             else:
                 self._chat_log("团子：呜……%s" % reply)
-                self._chat_bubble("喵？连不上…")
+                # v1.11.0：气泡里也说出原因。
+                # 以前只冒一句「喵？连不上…」，用户还得自己翻聊天记录
+                # 才知道是 DNS 挂了还是额度用光了。
+                _short = str(reply or "").split("（")[0].strip()
+                if len(_short) > 18:
+                    _short = _short[:18] + "…"
+                self._chat_bubble("喵？%s" % (_short or "连不上…"))
 
     # ---------------- v1.5：串门 + 礼物 ----------------
     def _net_drain(self):
@@ -8387,6 +8458,54 @@ def _selftest_body():
     assert _pc.win_h < 388, "伙伴窗口应比主团子矮"
     assert _pc.win_h >= 300, "伙伴窗口要留够气泡空间"
     print("  v1.11.0 checks: partners OK")
+
+    # —— v1.11.0：AI 网络与空回复 ——
+    import urllib.request
+    import urllib.error
+    # 1) 联网搜索的 token 预算必须给足。
+    #    deepseek-flash 是推理模型，会先花 reasoning_tokens；
+    #    预算不够时正文为空，而「ok 但内容为空」上层什么都不显示，
+    #    用户只感觉「说话没反应」。200 勉强、120 必空。
+    assert int(CFG.get("ai_search_max_tokens", 0)) >= 400, \
+        "联网搜索的 token 预算太小，推理模型会把额度吃光导致空回复"
+    # 2) 空回复必须变成一句人话，而不是静默成功。
+    _empty_body = {
+        "choices": [{"message": {"role": "assistant", "content": "",
+                                  "reasoning_content": "我在想……"}}],
+        "usage": {},
+    }
+    _orig_urlopen = urllib.request.urlopen
+    def _fake_urlopen(req, *a, **kw):
+        class _R:
+            def read(self):
+                return json.dumps(_empty_body).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        return _R()
+
+    urllib.request.urlopen = _fake_urlopen
+    try:
+        _ok, _txt = ai_chat("k", [{"role": "user", "content": "在吗"}],
+                            max_tokens=10)
+    finally:
+        urllib.request.urlopen = _orig_urlopen
+    assert (not _ok) and _txt, "空回复必须报错，不能静默成功"
+    # 3) 网络错误要转成人话，不能把 errno 原文甩给用户
+    _err = urllib.error.URLError(
+        ConnectionResetError(54, "Connection reset by peer"))
+    _txt2 = _net_error_text(_err)
+    assert "Errno" not in _txt2 and "reset by peer" not in _txt2, \
+        "网络错误文案不该暴露 errno 原文"
+    assert "重置" in _txt2, "连接重置应有可读说明"
+    # 4) 重试退避要指数增长（网络抖动时线性退避太急）
+    _d0 = _retry_delay_for(1.2, 0)
+    _d2 = _retry_delay_for(1.2, 2)
+    assert _d2 > _d0 * 2, "重试退避应该是指数增长"
+    print("  v1.11.0 checks: AI search budget / empty reply / net errors OK")
 
 
 def _write_reset_state():

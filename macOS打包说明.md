@@ -75,11 +75,37 @@ bash build_mac.sh
 ## 方式 C：没有 Mac —— 用 GitHub Actions 云端构建
 
 1. 把 `desktop-pet` 目录推到 GitHub 仓库（`.github/workflows/build-macos.yml` 要一起推）
-2. 打开仓库的 **Actions** → 选 `Build macOS App` → **Run workflow**
-3. 等 5~10 分钟，在运行记录的 **Artifacts** 里下载 `TuanziPet-macOS.zip`
+2. 打开仓库的 **Actions** → 选 `Build & Release macOS App` → **Run workflow**
+3. 等 5~10 分钟，在运行记录的 **Artifacts** 里下载
+   `TuanziPet-macOS-<版本号>` 里的 .dmg 和 .zip
 
-云端用的是 `macos-14`（Apple Silicon），产出 arm64 版本，临时签名。
+云端用的是 `macos-15`（Apple Silicon），产出 arm64 版本，临时签名。
 想让它帮你做正式签名+公证，按 workflow 文件里注释的说明配上 5 个 Secrets 即可。
+
+### 方式 D：正式发版（打标签自动发布 Release）
+
+发版不用手动点按钮，改成打标签就行：
+
+```bash
+# 1. 先把版本号改对（version.json 是版本号的唯一真相）
+#    编辑 version.json 里的 "version" 字段
+git add version.json && git commit -m "release: v1.12.0"
+git push origin main
+
+# 2. 打标签推送 —— 这一步会触发云端构建并自动创建 Release
+git tag v1.12.0 && git push origin v1.12.0
+```
+
+标签版本必须和 `version.json` 一致，否则构建会在第一步就停下报错
+（免得出现「下载链接写着 1.12.0、装完却是 1.11.0」这种错位产物）。
+
+发完后 Release 页面在仓库的 **Releases** 里，产物命名是
+`TuanziPet-<版本号>-macOS-arm64.dmg` 和 `...-app.zip`。
+
+> 注意：`macos-14` 这个云端构建机已经被 GitHub 退役了。
+> 用它会在 1~3 秒内被取消，而且日志里不写原因（只在 Annotations 里
+> 留一句 "The configuration 'macos-14-arm64-us-default' is not supported"）。
+> 现在用的是 `macos-15`。
 
 ---
 

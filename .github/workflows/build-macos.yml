@@ -20,7 +20,12 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-14       # Apple Silicon (arm64) 构建机，M1/M2/M3 通用
+    # 注意：macos-14 已退役（GitHub 会报
+    # "The configuration 'macos-14-arm64-us-default' is not supported"，
+    # 表现为运行 1~3 秒内被 cancelled，日志里看不出原因）。
+    # 这里固定用 macos-15（arm64）而不是 macos-latest ——
+    # 后者会随 GitHub 的镜像迁移漂移，固定版本更可控。
+    runs-on: macos-15       # Apple Silicon (arm64) 构建机，M1/M2/M3 通用
     timeout-minutes: 40
 
     steps:

@@ -12,16 +12,12 @@ dist/
 *.spec
 *.dmg
 *.zip
-!dist/
-!dist/团子桌宠-多皮肤版.zip
 *.textClipping
 
-# 打包出来的 .app / onedir 目录（build_mac.sh 的产物）
-dist/团子桌宠.app/
-dist/团子桌宠/
-
-# 界面自检（--uitest）的截图：一次跑出二十多张，不入库
+# 界面自检（--uitest / --selftest）的截图：
+# 每次跑都会重新生成、内容随渲染变化，提交它们只会让工作区反复变脏
 tools/uitest_*.png
+tools/mac_test_*.png
 
 # IDE / 编辑器
 .idea/

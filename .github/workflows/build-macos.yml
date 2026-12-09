@@ -1,13 +1,27 @@
-name: Build macOS App
+name: Build & Release macOS App
 
-# 云端 Mac 构建：在仓库 Actions 页手动点「Run workflow」即可产出 .app
+# 两种触发方式：
+#   1. push 一个 v* 标签  → 构建 + 自动创建 GitHub Release（正式发版）
+#   2. 手动 Run workflow  → 只构建，把产物丢到 Artifacts（试构建，不发版）
+#
+# 发版流程：改 version.json → 提交 → 打标签推送
+#   git tag v1.12.0 && git push origin v1.12.0
+# 标签版本必须与 version.json 一致，否则这一步会直接报错停下——
+# 免得打出「标签说 1.12.0、包里却是 1.11.0」这种错位产物。
+
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write   # 创建 Release / 上传资产需要
 
 jobs:
   build-macos:
     runs-on: macos-14       # Apple Silicon (arm64) 构建机，M1/M2/M3 通用
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: 检出代码
@@ -24,6 +38,21 @@ jobs:
           v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
           echo "版本号: $v"
+
+      - name: 校验标签版本与 version.json 一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          # 标签是用户手打的，version.json 是仓库里的真相。
+          # 两者不一致就停在这里 —— 发出去的包必须和标签对得上，
+          # 否则会出现「下载链接写着 1.12.0，装完却是 1.11.0」。
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          FILE_VER="${{ steps.ver.outputs.APP_VERSION }}"
+          if [ "$TAG_VER" != "$FILE_VER" ]; then
+            echo "::error::标签版本 ($TAG_VER) 与 version.json ($FILE_VER) 不一致"
+            echo "::error::请先改 version.json 并提交，再打这个标签"
+            exit 1
+          fi
+          echo "✓ 标签 $GITHUB_REF_NAME 与 version.json 一致"
 
       - name: 校验各处版本号一致
         run: |
@@ -68,20 +97,44 @@ jobs:
       #       -s -k "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
       #     rm cert.p12
 
-      - name: 压缩产物
+      - name: 产物改名（带版本号）
         run: |
+          # 命名沿用历史约定：TuanziPet-<版本>-macOS-arm64.dmg / -app.zip
+          # 这样下载链接能直接看出版本，客户端按名字找资产也不会乱。
           cd dist
-          ditto -c -k --keepParent "团子桌宠.app" TuanziPet-macOS-arm64.zip
-          ls -lh
+          mv "团子桌宠.dmg" "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-arm64.dmg"
+          ditto -c -k --keepParent "团子桌宠.app" \
+                 "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-arm64-app.zip"
+          ls -lh *.dmg *.zip
 
-      - name: 上传构建产物
+      - name: 冒烟测试打包产物
+        run: |
+          # 自检只覆盖源码；打包后的 .app 还得自己跑一遍，
+          # 否则 PyInstaller 漏文件这类问题要到用户手里才暴露。
+          "./dist/团子桌宠.app/Contents/MacOS/团子桌宠" --selftest
+
+      - name: 上传构建产物（Artifacts）
         uses: actions/upload-artifact@v4
         with:
-          name: TuanziPet-macOS
+          name: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}
           path: |
-            dist/TuanziPet-macOS-arm64.zip
-            dist/*.dmg
+            dist/TuanziPet-*-macOS-arm64.dmg
+            dist/TuanziPet-*-macOS-arm64-app.zip
           if-no-files-found: error
+
+      - name: 创建 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          # 不指定 release_notes 时，action 会自动把上一个版本的说明
+          # 整理成「本次更新」列表，省得每次手写。
+          name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
+          draft: false
+          prerelease: false
+          files: |
+            dist/TuanziPet-*-macOS-arm64.dmg
+            dist/TuanziPet-*-macOS-arm64-app.zip
+          fail_on_unmatched_files: true
 
       - name: 显示签名状态
         run: |

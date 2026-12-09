@@ -6308,11 +6308,36 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._apply_ignore_mouse(False)
             if self.companion:
                 # 伙伴有自己的精简菜单，不打开主团子的大面板
-                m = QMenu(self)
-                self._fill_menu(m, tray=False)
-                m.exec(self.mapToGlobal(e.globalPos()))
+                self._show_partner_menu(e.globalPos())
                 return
             open_panel()
+
+        def _show_partner_menu(self, global_pos, menu_cls=None):
+            """弹出伙伴的精简右键菜单。
+
+            v1.11.0 修：菜单弹出期间必须置 _menu_open，
+            否则 _poll_click_through 每 45ms 复查一次鼠标位置，
+            发现指针不在猫身上就把窗口设成「穿透鼠标」——
+            菜单还在屏幕上，却已经收不到点击，表现为菜单点不动。
+            主团子的托盘菜单和菜单面板都有这道保护，伙伴漏了。
+
+            标志在 exec() 之前就置位（而不是靠 aboutToShow 信号）：
+            exec() 是同步阻塞的，期间事件循环照跑，
+            早一步置位才不会漏掉那 45ms 复查窗口。
+
+            menu_cls 只给自检用（塞个假菜单，好观察 exec 那一刻的状态），
+            正式路径传 None，走真 QMenu。
+            """
+            m = (menu_cls or QMenu)(self)
+            self._fill_menu(m, tray=False)
+            self._menu_open = True
+            self._apply_ignore_mouse(False)
+            try:
+                m.exec(self.mapToGlobal(global_pos))
+            finally:
+                # 菜单关掉后复位（不管正常关闭还是抛异常）
+                self._menu_open = False
+                self._sync_click_through(force=True)
 
         def closeEvent(self, e):
             self.core.save_state(self.x(), self.y())
@@ -7621,6 +7646,35 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         QPoint(gp.x() + 60, gp.y() + 40)))
                     app.processEvents()
                     ok_drag.append(pwin.x() != x0 or pwin.y() != y0)
+
+                # —— 右键菜单：菜单开着的时候不能被点击穿透打断 ——
+                # v1.11.0 修：_menu_open 没置位时，_poll_click_through 每 45ms
+                # 复查鼠标位置，发现指针不在猫身上就把窗口设为穿透 ——
+                # 菜单还显示在屏幕上，却收不到点击，表现为「菜单点不了」。
+                # 直接调生产代码 _show_partner_menu（不复制它的逻辑），
+                # 在菜单弹出的那一瞬间检查 _menu_open 是否已置位。
+                ok_menu = []
+                from PyQt6.QtWidgets import QMenu as _RealQMenu
+                for skin, pwin in partners.wins.items():
+                    pwin._on_tick()
+                    app.processEvents()
+                    seen = []
+
+                    class _FakeMenu(_RealQMenu):
+                        def exec(self, *a, **kw):
+                            # 相当于菜单刚弹出来的那一瞬间
+                            seen.append(pwin._menu_open)
+                            return None
+
+                    pwin._show_partner_menu(
+                        QPoint(pwin.x() + pwin.logical_w // 2,
+                               pwin.y() + int(pwin.logical_h * 0.72)),
+                        menu_cls=_FakeMenu)
+                    pwin._menu_open = False
+                    pwin._sync_click_through(force=True)
+                    # 菜单弹出瞬间 _menu_open 必须为 True
+                    ok_menu.append(bool(seen) and seen[0] is True)
+                print("  partner menu(menu_open set):", ok_menu)
                 print("  partner click-timer(started):", ok_timer)
                 print("  partner click(bounce):", ok_click)
                 print("  partner drag(move):", ok_drag)

@@ -6333,11 +6333,44 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._menu_open = True
             self._apply_ignore_mouse(False)
             try:
-                m.exec(self.mapToGlobal(global_pos))
+                m.exec(self._menu_anchor(global_pos, m))
             finally:
                 # 菜单关掉后复位（不管正常关闭还是抛异常）
                 self._menu_open = False
                 self._sync_click_through(force=True)
+
+        def _menu_anchor(self, global_pos, menu):
+            """菜单该弹在哪：跟着右键点走，但不能跑出屏幕。
+
+            v1.11.0 修：以前这里写的是 mapToGlobal(global_pos)，
+            可 global_pos 本身就是全局坐标（QContextMenuEvent.globalPos），
+            再套一层 mapToGlobal 就把窗口位置加了两遍 ——
+            菜单会飞到离本体很远的地方；伙伴在屏幕右下角时，
+            那个坐标直接落到屏幕外，菜单就完全看不见了。
+
+            这里直接用全局坐标，再按屏幕可用区收一下边，
+            保证整个菜单都落在屏幕里。
+            """
+            try:
+                pos = QPoint(int(global_pos.x()), int(global_pos.y()))
+                scr = screen_at(pos) or QGuiApplication.primaryScreen()
+                if scr is None:
+                    return pos
+                geo = scr.availableGeometry()
+                menu.adjustSize()
+                sz = menu.sizeHint()
+                x, y = pos.x(), pos.y()
+                # 右边放不下就贴着右边缘，下边放不下就贴着下边缘
+                if x + sz.width() > geo.right() + 1:
+                    x = geo.right() + 1 - sz.width()
+                if y + sz.height() > geo.bottom() + 1:
+                    y = geo.bottom() + 1 - sz.height()
+                # 再兜一次底，别跑出左/上边缘
+                x = max(geo.left(), x)
+                y = max(geo.top(), y)
+                return QPoint(x, y)
+            except Exception:
+                return QPoint(int(global_pos.x()), int(global_pos.y()))
 
         def closeEvent(self, e):
             self.core.save_state(self.x(), self.y())
@@ -7652,29 +7685,74 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 # 复查鼠标位置，发现指针不在猫身上就把窗口设为穿透 ——
                 # 菜单还显示在屏幕上，却收不到点击，表现为「菜单点不了」。
                 # 直接调生产代码 _show_partner_menu（不复制它的逻辑），
-                # 在菜单弹出的那一瞬间检查 _menu_open 是否已置位。
+                # 在菜单弹出的那一瞬间检查 _menu_open 是否已置位，
+                # 以及 exec 收到的坐标对不对。
                 ok_menu = []
+                ok_anchor = []
+                ok_onscreen = []
                 from PyQt6.QtWidgets import QMenu as _RealQMenu
+                scr0 = QGuiApplication.primaryScreen()
+                geo0 = scr0.availableGeometry()
+                # 几何逻辑（菜单位置）和伙伴在哪无关，
+                # 所以只用第一个伙伴测几何，别为 8 只各建一个菜单 —— 
+                # 打包环境下第一个 adjustSize() 要几百毫秒，
+                # 8 只加起来可能把自检拖到超时。
+                first_skin = next(iter(partners.wins), None)
                 for skin, pwin in partners.wins.items():
                     pwin._on_tick()
                     app.processEvents()
                     seen = []
+                    got_pos = []
 
                     class _FakeMenu(_RealQMenu):
                         def exec(self, *a, **kw):
                             # 相当于菜单刚弹出来的那一瞬间
                             seen.append(pwin._menu_open)
+                            if a:
+                                got_pos.append(a[0])
                             return None
 
-                    pwin._show_partner_menu(
-                        QPoint(pwin.x() + pwin.logical_w // 2,
-                               pwin.y() + int(pwin.logical_h * 0.72)),
-                        menu_cls=_FakeMenu)
+                    # ① 空间充足的地方右键：菜单必须就贴在右键点上。
+                    #    v1.11.0 修：以前这里传的是 mapToGlobal(global_pos)，
+                    #    等于把窗口位置加了两遍，菜单飞到离本体很远的地方，
+                    #    伙伴在屏幕右下角时甚至直接落到屏幕外。
+                    click_at = QPoint(geo0.left() + 300, geo0.top() + 200)
+                    pwin._show_partner_menu(click_at, menu_cls=_FakeMenu)
                     pwin._menu_open = False
                     pwin._sync_click_through(force=True)
                     # 菜单弹出瞬间 _menu_open 必须为 True
                     ok_menu.append(bool(seen) and seen[0] is True)
+                    if got_pos:
+                        p = got_pos[0]
+                        ok_anchor.append(
+                            abs(p.x() - click_at.x()) <= 2
+                            and abs(p.y() - click_at.y()) <= 2)
+                    else:
+                        ok_anchor.append(False)
+
+                # ② 屏幕边缘：菜单必须整个留在屏内。
+                if first_skin is not None:
+                    pwin = partners.wins[first_skin]
+                    _m = QMenu(pwin)
+                    pwin._fill_menu(_m, tray=False)
+                    corner = QPoint(geo0.right() - 10, geo0.bottom() - 10)
+                    anchor = pwin._menu_anchor(corner, _m)
+                    sz = _m.sizeHint()
+                    ok_onscreen.append(
+                        anchor.x() >= geo0.left() - 1
+                        and anchor.y() >= geo0.top() - 1
+                        and anchor.x() + sz.width() <= geo0.right() + 2
+                        and anchor.y() + sz.height() <= geo0.bottom() + 2)
+                    _m.deleteLater()
                 print("  partner menu(menu_open set):", ok_menu)
+                print("  partner menu(anchor at click):", ok_anchor)
+                print("  partner menu(stays on screen):", ok_onscreen)
+                if not all(ok_anchor):
+                    print("  !! PARTNER MENU POSITION WRONG"
+                          " —— 菜单会弹在离本体很远的地方")
+                if not all(ok_onscreen):
+                    print("  !! PARTNER MENU OFF-SCREEN"
+                          " —— 菜单会弹到屏幕外面去")
                 print("  partner click-timer(started):", ok_timer)
                 print("  partner click(bounce):", ok_click)
                 print("  partner drag(move):", ok_drag)
@@ -7703,17 +7781,39 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         # processEvents() 会把已到期的 quit_app 定时器一起处理掉
         # → 应用退出 → on_quit 遣散全部伙伴
         # → 报成「summoned: N -> []」或「C++ object has been deleted」。
-        # 改成：partner_test 自己跑完后再安排 quit_app，彻底消除竞态。
+        # 改成：partner_test 自己跑完再收尾，彻底消除竞态。
+        #
+        # 收尾用硬退出而不是 app.exit(0)：app.exit() 只退出一层事件循环，
+        # 而自检里到处是 processEvents()（面板截图就会调），
+        # 定时器一旦落在嵌套循环里触发，主循环就退不掉 ——
+        # 结果自检一直是被 watchdog 强杀的，打包版尤其慢，
+        # 9000ms 的 watchdog 会把还在跑的伙伴检查直接砍掉。
         def partner_then_quit():
             partner_test()
-            QTimer.singleShot(300, quit_app)
+            # 面板截图放在伙伴测试之后、退出之前。
+            # 原来它靠 6900ms 的定时器，而自检在 6100ms 左右就退出了，
+            # 打包版更慢时连伙伴检查都跑不完就被 watchdog 砍掉。
+            try:
+                panel_shot()
+            except Exception as e:
+                print("  panel shot FAILED:", e)
+
+            def _uitest_exit():
+                print("  uitest finished")
+                sys.stdout.flush()
+                os._exit(0)
+
+            QTimer.singleShot(200, _uitest_exit)
 
         QTimer.singleShot(5450, test_hide)
         QTimer.singleShot(5600, test_show)
         QTimer.singleShot(5750, partner_then_quit)
-        QTimer.singleShot(6900, panel_shot)
-        # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检
-        QTimer.singleShot(9000, lambda: (
+        # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检。
+        # 正常路径是 partner_test 跑完自己安排 quit_app，
+        # 这里只是保险，所以给得宽裕些 —— 打包版比源码慢得多
+        # （第一次 adjustSize() 要加载字体，可能几百毫秒），
+        # 之前 9000ms 在打包版上会把还在跑的伙伴检查直接砍掉。
+        QTimer.singleShot(20000, lambda: (
             print("  uitest watchdog exit"), sys.stdout.flush(), os._exit(0)))
 
     code = app.exec()

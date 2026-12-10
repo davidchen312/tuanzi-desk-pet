@@ -18,22 +18,150 @@ on:
 permissions:
   contents: write   # 创建 Release / 上传资产需要
 
+# ---- 构建步骤（x64 / arm64 两个 job 共用）----
+#
+# YAML anchor：两个 job 的步骤完全一样，只是构建机架构不同。
+# 用 anchor 复用，避免复制两份然后改一处忘另一处。
+x-build-steps: &build-steps
+    - name: 检出代码
+      uses: actions/checkout@v4
+
+    - name: 安装 Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: 读取版本号
+      id: ver
+      run: |
+        v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
+        # 两个都要写：
+        #   GITHUB_OUTPUT → 供 ${{ steps.ver.outputs.APP_VERSION }} 引用
+        #   GITHUB_ENV    → 供后续步骤直接用 $APP_VERSION
+        # 只写 GITHUB_ENV 的话，steps.ver.outputs.APP_VERSION 会是空串，
+        # 版本校验那步就会误判成「与 version.json 不一致」。
+        echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
+        echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+        echo "版本号: $v"
+
+    - name: 校验标签版本与 version.json 一致
+      if: startsWith(github.ref, 'refs/tags/v')
+      run: |
+        # 标签是用户手打的，version.json 是仓库里的真相。
+        # 两者不一致就停在这里 —— 发出去的包必须和标签对得上，
+        # 否则会出现「下载链接写着 1.12.0，装完却是 1.11.0」。
+        TAG_VER="${GITHUB_REF_NAME#v}"
+        FILE_VER="${{ steps.ver.outputs.APP_VERSION }}"
+        if [ "$TAG_VER" != "$FILE_VER" ]; then
+          echo "::error::标签版本 ($TAG_VER) 与 version.json ($FILE_VER) 不一致"
+          echo "::error::请先改 version.json 并提交，再打这个标签"
+          exit 1
+        fi
+        echo "✓ 标签 $GITHUB_REF_NAME 与 version.json 一致"
+
+    - name: 校验各处版本号一致
+      run: |
+        # version.json 是版本号的唯一真相，这一步确保所有产物源文件都跟它对齐。
+        python3 tools/sync_version.py
+
+    - name: 同步版本号到所有产物源文件
+      run: |
+        # 以 version.json 为准重写一遍，保证打出来的包一定带正确版本号。
+        python3 tools/sync_version.py --write
+        python3 tools/sync_version.py
+
+    - name: 装依赖并跑自检
+      run: |
+        # 自检覆盖渲染、心情、伙伴召唤等核心逻辑，出问题就别打包了。
+        python3 -m pip install -q pillow PyQt6 paho-mqtt certifi
+        python3 pet_mac.py --selftest
+
+    - name: 打包 + 临时签名
+      env:
+        SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名
+        MAKE_DMG: "1"
+      run: |
+        bash build_mac.sh
+
+    # ---- 可选：用 Apple Developer 证书正式签名 + 公证 ----
+    # 在仓库 Settings → Secrets 配置 MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD /
+    # KEYCHAIN_PASSWORD / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD，
+    # 把 SIGN_IDENTITY 改成证书名并取消下面步骤的注释：
+    #
+    # - name: 导入签名证书
+    #   env:
+    #     CERT_B64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+    #     CERT_PWD: ${{ secrets.MAC_CERT_PASSWORD }}
+    #   run: |
+    #     echo "$CERT_B64" | base64 -d > cert.p12
+    #     security create-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+    #     security default-keychain -s build.keychain
+    #     security unlock-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+    #     security import cert.p12 -k build.keychain -P "$CERT_PWD" -T /usr/bin/codesign
+    #     security set-key-partition-list -S apple-tool:,apple: \
+    #       -s -k "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+    #     rm cert.p12
+
+    - name: 核对产物架构
+      run: |
+        # 构建机的架构必须和产物对得上。
+        # 名字里写着 arm64、里面却是 x86_64 这种事一旦发生，
+        # 用户下载下来才发现就晚了 —— 在这里拦住。
+        BIN="dist/团子桌宠.app/Contents/MacOS/团子桌宠"
+        REAL=$(file "$BIN" | sed 's/.*: //')
+        echo "产物架构信息: $REAL"
+        case "$REAL" in
+          *arm64*)   REAL_ARCH=arm64 ;;
+          *x86_64*)  REAL_ARCH=x64 ;;   # 值必须与 matrix 里的 arch 一致
+          *)         REAL_ARCH=unknown ;;
+        esac
+        echo "期望架构: ${{ env.ARCH }}"
+        if [ "$REAL_ARCH" != "${{ env.ARCH }}" ]; then
+          echo "::error::产物架构是 $REAL_ARCH，与期望的 ${{ env.ARCH }} 不符"
+          exit 1
+        fi
+        echo "✓ 架构匹配"
+
+    - name: 产物改名（带版本号和架构）
+      run: |
+        # 命名沿用历史约定：TuanziPet-<版本>-macOS-<架构>.dmg / -app.zip
+        # 这样下载链接能直接看出版本和架构，客户端按名字找资产也不会乱。
+        cd dist
+        mv "团子桌宠.dmg" "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ env.ARCH }}.dmg"
+        ditto -c -k --keepParent "团子桌宠.app" \
+               "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ env.ARCH }}-app.zip"
+        ls -lh *.dmg *.zip
+
+    - name: 冒烟测试打包产物
+      run: |
+        # 自检只覆盖源码；打包后的 .app 还得自己跑一遍，
+        # 否则 PyInstaller 漏文件这类问题要到用户手里才暴露。
+        "./dist/团子桌宠.app/Contents/MacOS/团子桌宠" --selftest
+
+    - name: 上传构建产物（Artifacts）
+      uses: actions/upload-artifact@v4
+      with:
+        name: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-${{ env.ARCH }}
+        path: |
+          dist/TuanziPet-*-macOS-${{ env.ARCH }}.dmg
+          dist/TuanziPet-*-macOS-${{ env.ARCH }}-app.zip
+        if-no-files-found: error
+
+    - name: 显示签名状态
+      run: |
+        codesign -dv --verbose=4 "dist/团子桌宠.app" 2>&1 || true
+        spctl -a -vv "dist/团子桌宠.app" 2>&1 || true
+
 jobs:
-  build-macos:
-    # 双架构并行构建：
+  build-x64:
+    # x64（Intel runner）—— 发版的主路径。
     #
-    #   x64   → macos-15-intel（Intel 机器）→ 产出 x86_64 包
-    #   arm64 → macos-15     （Apple Silicon）→ 产出 arm64 包
+    # 为什么 x64 和 arm64 要拆成两个 job 而不是用矩阵：
+    # **needs 会等所有矩阵格**。GitHub 的 macOS arm64 托管 runner
+    # 常年容量紧张，拿不到机器时会一直挂着 —— 实测卡了 9 分钟，
+    # 连带 x64 明明构建好了也发不出去。
     #
-    # 为什么分成两个 job 而不是用矩阵：
-    # GitHub 的 macOS **arm64 托管 runner 常年容量紧张**，
-    # 拿不到机器时报的是
-    #   "The job was not acquired by Runner of type hosted even after multiple attempts"
-    # 配上一句 "Due to capacity constraints, jobs targeting macOS arm64 runners
-    # may experience longer queue times"。
-    # 用矩阵的话，只要 arm64 那格排不到，整个工作流就挂，
-    # 连 Intel 那一格已经构建好的产物也发不出去。
-    # 分成独立 job 后：arm64 拿不到就跳过，x64 照样能发版。
+    # 拆开后：x64 构建完就发版，arm64 拿到 runner 再补传。
     #
     # 为什么不用 macos-latest：它会随 GitHub 的镜像迁移漂移
     # （当前指向 macOS 26），固定版本更可控。
@@ -41,165 +169,38 @@ jobs:
     # 注意：macos-14 已退役，用它会在 1~3 秒内被 cancelled，
     # 且日志里什么都不写，只在 Annotations 留一句
     # "The configuration 'macos-14-arm64-us-default' is not supported"。
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15-intel
-            arch: x64
-            continue-on-error: false
-          - runner: macos-15
-            arch: arm64
-            # arm64 拿不到 runner 时这一腿会失败，但因为
-            # continue-on-error + publish 步骤的 always()，
-            # 不影响 x64 正常发版，整体状态也不会变红。
-            continue-on-error: true
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
     timeout-minutes: 45
+    # 用 env 而不是 matrix：两个 job 共用同一套步骤（YAML anchor），
+    # 架构靠各自的 env.ARCH 区分。
+    env:
+      ARCH: x64
+    steps: *build-steps
 
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
+  build-arm64:
+    # arm64（Apple Silicon runner）—— 拿不到机器就跳过，不影响 x64 发版。
+    runs-on: macos-15
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      ARCH: arm64
+    steps: *build-steps
 
-      - name: 安装 Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: 读取版本号
-        id: ver
-        run: |
-          v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
-          # 两个都要写：
-          #   GITHUB_OUTPUT → 供 ${{ steps.ver.outputs.APP_VERSION }} 引用
-          #   GITHUB_ENV    → 供后续步骤直接用 $APP_VERSION
-          # 只写 GITHUB_ENV 的话，steps.ver.outputs.APP_VERSION 会是空串，
-          # 版本校验那步就会误判成「与 version.json 不一致」。
-          echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
-          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
-          echo "版本号: $v"
-
-      - name: 校验标签版本与 version.json 一致
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          # 标签是用户手打的，version.json 是仓库里的真相。
-          # 两者不一致就停在这里 —— 发出去的包必须和标签对得上，
-          # 否则会出现「下载链接写着 1.12.0，装完却是 1.11.0」。
-          TAG_VER="${GITHUB_REF_NAME#v}"
-          FILE_VER="${{ steps.ver.outputs.APP_VERSION }}"
-          if [ "$TAG_VER" != "$FILE_VER" ]; then
-            echo "::error::标签版本 ($TAG_VER) 与 version.json ($FILE_VER) 不一致"
-            echo "::error::请先改 version.json 并提交，再打这个标签"
-            exit 1
-          fi
-          echo "✓ 标签 $GITHUB_REF_NAME 与 version.json 一致"
-
-      - name: 校验各处版本号一致
-        run: |
-          # version.json 是版本号的唯一真相，这一步确保所有产物源文件都跟它对齐。
-          python3 tools/sync_version.py
-
-      - name: 同步版本号到所有产物源文件
-        run: |
-          # 以 version.json 为准重写一遍，保证打出来的包一定带正确版本号。
-          python3 tools/sync_version.py --write
-          python3 tools/sync_version.py
-
-      - name: 装依赖并跑自检
-        run: |
-          # 自检覆盖渲染、心情、伙伴召唤等核心逻辑，出问题就别打包了。
-          python3 -m pip install -q pillow PyQt6 paho-mqtt certifi
-          python3 pet_mac.py --selftest
-
-      - name: 打包 + 临时签名
-        env:
-          SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名
-          MAKE_DMG: "1"
-        run: |
-          bash build_mac.sh
-
-      # ---- 可选：用 Apple Developer 证书正式签名 + 公证 ----
-      # 在仓库 Settings → Secrets 配置 MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD /
-      # KEYCHAIN_PASSWORD / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD，
-      # 把 SIGN_IDENTITY 改成证书名并取消下面步骤的注释：
-      #
-      # - name: 导入签名证书
-      #   env:
-      #     CERT_B64: ${{ secrets.MAC_CERT_P12_BASE64 }}
-      #     CERT_PWD: ${{ secrets.MAC_CERT_PASSWORD }}
-      #   run: |
-      #     echo "$CERT_B64" | base64 -d > cert.p12
-      #     security create-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
-      #     security default-keychain -s build.keychain
-      #     security unlock-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
-      #     security import cert.p12 -k build.keychain -P "$CERT_PWD" -T /usr/bin/codesign
-      #     security set-key-partition-list -S apple-tool:,apple: \
-      #       -s -k "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
-      #     rm cert.p12
-
-      - name: 核对产物架构
-        run: |
-          # 构建机的架构必须和产物对得上。
-          # 名字里写着 arm64、里面却是 x86_64 这种事一旦发生，
-          # 用户下载下来才发现就晚了 —— 在这里拦住。
-          BIN="dist/团子桌宠.app/Contents/MacOS/团子桌宠"
-          REAL=$(file "$BIN" | sed 's/.*: //')
-          echo "产物架构信息: $REAL"
-          case "$REAL" in
-            *arm64*)   REAL_ARCH=arm64 ;;
-            *x86_64*)  REAL_ARCH=x64 ;;   # 值必须与 matrix 里的 arch 一致
-            *)         REAL_ARCH=unknown ;;
-          esac
-          echo "期望架构: ${{ matrix.arch }}"
-          if [ "$REAL_ARCH" != "${{ matrix.arch }}" ]; then
-            echo "::error::产物架构是 $REAL_ARCH，与期望的 ${{ matrix.arch }} 不符"
-            exit 1
-          fi
-          echo "✓ 架构匹配"
-
-      - name: 产物改名（带版本号和架构）
-        run: |
-          # 命名沿用历史约定：TuanziPet-<版本>-macOS-<架构>.dmg / -app.zip
-          # 这样下载链接能直接看出版本和架构，客户端按名字找资产也不会乱。
-          cd dist
-          mv "团子桌宠.dmg" "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ matrix.arch }}.dmg"
-          ditto -c -k --keepParent "团子桌宠.app" \
-                 "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ matrix.arch }}-app.zip"
-          ls -lh *.dmg *.zip
-
-      - name: 冒烟测试打包产物
-        run: |
-          # 自检只覆盖源码；打包后的 .app 还得自己跑一遍，
-          # 否则 PyInstaller 漏文件这类问题要到用户手里才暴露。
-          "./dist/团子桌宠.app/Contents/MacOS/团子桌宠" --selftest
-
-      - name: 上传构建产物（Artifacts）
-        uses: actions/upload-artifact@v4
-        with:
-          name: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-${{ matrix.arch }}
-          path: |
-            dist/TuanziPet-*-macOS-${{ matrix.arch }}.dmg
-            dist/TuanziPet-*-macOS-${{ matrix.arch }}-app.zip
-          if-no-files-found: error
-
-      - name: 显示签名状态
-        run: |
-          codesign -dv --verbose=4 "dist/团子桌宠.app" 2>&1 || true
-          spctl -a -vv "dist/团子桌宠.app" 2>&1 || true
-
-  # ---- 把各架构的产物合并进同一个 Release ----
+  # ---- 把产物发布到 Release ----
   #
-  # 单独一个 job 来做，而不是让每个架构 job 各自创建/上传：
-  # 两个 job 并行创建同一个 Release 会打架（谁先创建、另一个撞上
-  # "already exists"）。这里改成：构建 job 只把产物存成 artifact，
-  # 由这个 job 统一下载 + 上传，串行执行，不会冲突。
+  # 拆成两个 job，而不是一个等所有矩阵腿：
+  # **needs 会等所有矩阵格** —— arm64 排不到 runner 时它会一直挂着，
+  # 连带 x64 明明构建好了也发不出去（实测卡了 9 分钟还没发布）。
   #
-  # 只在打标签发布时运行；手动构建模式下这个 job 直接跳过。
-  publish-release:
-    needs: build-macos
-    # always()：arm64 拿不到 runner 时会失败，但那不该拖住 x64 发版。
-    # 下面「列出将要上传的文件」这步会再确认一次确实有产物，
-    # 一个都没有才会报错停下。
+  # 现在：
+  #   publish-x64   → 只等 x64 那格，立刻把 x64 发出去（主路径）
+  #   publish-arm64 → 等 arm64 那格，成功后把 arm64 补传进同一个 Release
+  #
+  # 两个 job 各自建/更新 Release：action 会先查再决定创建还是追加，
+  # 所以后到的那个只是往里加文件，不会覆盖。
+
+  publish-x64:
+    needs: build-x64
     if: always() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -224,10 +225,10 @@ jobs:
           echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
 
-      - name: 下载所有架构的产物
+      - name: 下载 x64 产物
         uses: actions/download-artifact@v4
         with:
-          pattern: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-*
+          pattern: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-x64
           path: artifacts
           merge-multiple: true
 
@@ -246,6 +247,55 @@ jobs:
         with:
           # 不指定 release_notes 时，action 会自动把上一个版本的说明
           # 整理成「本次更新」列表，省得每次手写。
+          name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
+          draft: false
+          prerelease: false
+          files: |
+            artifacts/*.dmg
+            artifacts/*.zip
+          fail_on_unmatched_files: true
+
+  publish-arm64:
+    needs: build-arm64
+    # 只有 arm64 那格真的成功才补传；拿不到 runner 时安静跳过，
+    # 不影响已经发出去的 x64。
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 读取版本号
+        id: ver
+        run: |
+          v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
+          echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: 下载 arm64 产物
+        uses: actions/download-artifact@v4
+        with:
+          pattern: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-arm64
+          path: artifacts
+          merge-multiple: true
+
+      - name: 没有 arm64 产物就安静跳过
+        run: |
+          n=$(find artifacts -type f \( -name '*.dmg' -o -name '*.zip' \) 2>/dev/null | wc -l | tr -d ' ')
+          echo "arm64 产物数: $n"
+          if [ "$n" -eq 0 ]; then
+            echo "::notice::这次没拿到 arm64 产物（runner 容量不够），跳过补传"
+            echo "SKIP_ARM64=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: 把 arm64 补传进 Release
+        if: env.SKIP_ARM64 != '1'
+        uses: softprops/action-gh-release@v2
+        with:
           name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false

@@ -1433,6 +1433,97 @@ PARTNER_HINTS = [
     "一起晒太阳吧～",
 ]
 
+# =============================================================
+#  v1.12.0：伙伴之间的关系
+#
+#  以前 8 只伙伴是 8 个互不相干的实例 —— 各自存档、各自互动，
+#  彼此之间毫无瓜葛。主人养了 8 只猫，看到的却像 8 个皮肤预览。
+#
+#  这里让它们开始「认识彼此」：
+#    · 新伙伴来时，在场的老伙伴会跟它打招呼（不只是主团子）
+#    · 每只伙伴记着自己和主人的关系进展（陪了多久、摸过几次）
+#    · 两只伙伴同场时会偶尔互相搭话
+#
+#  台词分「主人 vs 伙伴」「伙伴 vs 伙伴」两套，因为语气不一样：
+#  对主人是撒娇，对伙伴是同类之间的好奇。
+# =============================================================
+
+# 老伙伴对「新来的」打招呼
+PARTNER_WELCOME_OTHERS = [
+    "哇，{other}也来啦～",
+    "{other}，我们一起玩吧！",
+    "喵～{other}你好呀",
+    "嘿嘿，又多了一个伙伴",
+    "{other}来啦？我等你好久了",
+]
+
+# 新来的伙伴对「在场的」打招呼
+PARTNER_WELCOME_SELF = [
+    "你们好呀，我是{self}",
+    "喵！我叫{self}，请多关照～",
+    "我是{self}，新来的～",
+    "第一次和大家见面，有点紧张喵",
+]
+
+# 伙伴之间自己搭话
+PARTNER_CHITCHAT = [
+    "{a}，你说今天主人会不会来摸我们？",
+    "{a}，我们挤一挤好不好～",
+    "{a}，我刚才看见主团子打哈欠了",
+    "{a}，你比上次好像胖了一点点喵",
+    "{a}，我们要不要一起去晒太阳",
+    "喂喂，{a}，你在发什么呆呀",
+]
+
+# 关系进展到一定程度后，伙伴会说的话（bond 越高越容易说）
+PARTNER_BOND_LINES = [
+    "我们已经是老朋友啦～",
+    "主人最疼我了，不信你问他喵",
+    "陪你的时间越来越多了呢",
+    "我最喜欢主团子啦！你们也是吧？",
+]
+
+
+def partner_bond_tier(bond: int) -> int:
+    """关系值 → 档位。0 生疏 / 1 熟悉 / 2 亲近 / 3 老朋友。"""
+    try:
+        b = int(bond or 0)
+    except Exception:
+        b = 0
+    if b >= 120:
+        return 3
+    if b >= 50:
+        return 2
+    if b >= 15:
+        return 1
+    return 0
+
+
+def partner_bond_line(bond: int) -> str:
+    """按关系值给一句应景的话；关系还浅就返回空串。"""
+    tier = partner_bond_tier(bond)
+    if tier < 2:
+        return ""
+    if tier >= 3:
+        return random.choice(PARTNER_BOND_LINES)
+    return random.choice([
+        "主人今天有摸我哦～",
+        "我们相处得越来越好了喵",
+        "你最近常来呢，我记得的",
+    ])
+
+
+def partner_chitchat_line(speaker_name: str, listener_name: str) -> str:
+    """生成一句「speaker 对 listener 说的话」。
+
+    模板里的 {a} 是**被称呼的那只**（句首的名字），说话的是另一只。
+    搞反了就会出现「小荷，你比上次好像胖了」由小荷自己说 ——
+    所以这个绑定关系必须集中在这里，别散在调用处。
+    """
+    return random.choice(PARTNER_CHITCHAT).format(
+        a=str(listener_name or "伙伴"),
+        b=str(speaker_name or "伙伴"))
+
 
 def partners_dir(data_dir: str) -> str:
     """伙伴存档目录。"""

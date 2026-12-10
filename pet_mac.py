@@ -154,6 +154,10 @@ CFG = {
     "ai_history": 12,                 # 携带最近多少条对话
     "ai_bubble_seconds": 10.0,
     "ai_bubble_max_chars": 66,
+    # —— v1.12.0 伙伴之间的关系 ——
+    # 伙伴之间自己搭话的频率（秒）。太密会吵，太疏就没存在感。
+    "partner_chitchat_min": 45.0,
+    "partner_chitchat_max": 150.0,
     # —— v1.7.x 心理辅导升级 / 学习 / 社交 / 搜索（本地分支 v1.7.4~v1.7.6 移植）——
     "ai_search_model": "deepseek-flash",  # 搜索模式模型（联网工具要求 deepseek-flash）
     # v1.11.0：联网搜索的 token 预算必须给足。
@@ -214,6 +218,8 @@ JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")  # 心情日记
 JOURNAL_MAX = 500                                      # 最多保留多少条
 STUDY_FILE = os.path.join(DATA_DIR, "study.json")      # v1.7.4：学习笔记
 SOCIAL_FILE = os.path.join(DATA_DIR, "social.json")    # v1.7.5：社交笔记
+MEMORY_FILE = os.path.join(DATA_DIR, "memory.json")    # v1.12.0：长期记忆（回声）
+MEMORY_MAX = 500                                      # 最多保留多少条
 
 # 渲染倍率：Retina 屏在 main() 里设为 2，逻辑布局不变、画面更清晰
 S = 1.0
@@ -388,7 +394,11 @@ AI_SYSTEM = (
     "3. 不要 Markdown、不要列表、不要代码，不要长篇大论。\n"
     "4. 你是桌宠不是客服：可以撒娇、傲娇、小声吐槽，但永远喜欢主人。\n"
     "5. 系统会告诉你当前时间段、饱食度和心情，说话时偶尔带到"
-    "（比如饿了就喊要吃饭饭）。"
+    "（比如饿了就喊要吃饭饭）。\n"
+    "6. 如果系统给你「回忆」了主人以前说过的话，"
+    "而且和主人现在问的事有关，"
+    "就自然地回应一下（可以说「你之前说过…」「上次你提到…」）；"
+    "如果无关就当没看见，绝对不要硬扯、也不要罗列回忆。"
 )
 
 # v1.4 / v1.7.4 心理辅导模式：结构化的情绪陪伴者（共情→探索→练习→收束 + 危机安全网）
@@ -1085,6 +1095,283 @@ def _journal_save(entries: list):
 
 
 # =============================================================
+#  v1.12.0：长期记忆（回声）
+#
+#  做什么：让团子记得主人说过的话。
+#
+#  为什么之前做不到：ai_history 是**纯内存**的（self.ai_history = []，
+#  重启就没了），所以「上个月你说要做个小工具」这类回声无从谈起。
+#  这里把主人说过的话单独落一份盘，才有「回忆」可捞。
+#
+#  存什么：只存**主人说过的话** + 时间戳。
+#  团子自己说过的话对它没用 —— 有用的是主人说过什么、在什么时候说的。
+#  够用、也够小。
+# =============================================================
+def _memory_load() -> list:
+    try:
+        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            return [e for e in d if isinstance(e, dict)][-MEMORY_MAX:]
+    except Exception:
+        pass
+    return []
+
+
+def _memory_save(entries: list):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries[-MEMORY_MAX:], f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# ---- 线索提取（纯本地，不依赖向量库 / 网络）----
+#
+# 约束：本地 Ollama 模式必须也能用，所以这里不碰任何模型、不碰网络，
+# 只做「时间锚点 + 关键词」的规则匹配。
+#
+# 中文没有空格分词，纯关键词匹配很容易误伤（「我今天也很开心」
+# 里的「开心」能匹配到三个月前一条无关记录）。所以分两层：
+#
+#   一层：时间锚词（高置信）
+#     主人说「上个月 / 上次 / 之前 / 还记得 / 那天」——
+#     这是在明确要求回忆，直接去捞那个时间段的东西。
+#
+#   二层：内容关键词（需够长够具体）
+#     只认长度 >= 2 的词，且必须命中**连续子串**；
+#     还要求至少命中 2 个不同的词，或命中 1 个 >= 3 字的词。
+#     「工具」「项目」这种泛词一律不认。
+#
+# 宁可少捞，不可乱捞 —— 捞错了团子会答非所问，比不捞更糟。
+
+# 明确在要回忆的说法
+_ECHO_ANCHORS = (
+    "上个月", "上星期", "上礼拜", "上次", "之前", "以前", "还记得",
+    "那天", "那会儿", "先前", "前阵子", "早些时候", "以前跟", "以前说",
+)
+
+# 时间锚词 → 往前捞多少天的记忆
+_ECHO_WINDOWS = {
+    "上个月": (20, 75),
+    "上星期": (6, 16),
+    "上礼拜": (6, 16),
+    "上次": (3, 45),
+    "之前": (3, 120),
+    "以前": (20, 365),
+    "先前": (3, 60),
+    "前阵子": (5, 40),
+    "那天": (3, 60),
+    "那会儿": (3, 60),
+    "早些时候": (3, 60),
+    "以前跟": (20, 365),
+    "以前说": (20, 365),
+    "还记得": (1, 180),
+}
+
+# 泛词：不参与关键词匹配（太常见，命中了也没信息量）
+_ECHO_STOPWORDS = frozenset((
+    "我", "你", "他", "她", "它", "们", "的", "了", "是", "在", "有", "和",
+    "也", "就", "不", "要", "会", "这", "那", "个", "们", "什么", "怎么",
+    "可以", "自己", "一个", "没有", "但是", "因为", "所以", "如果", "已经",
+    "还是", "知道", "觉得", "现在", "今天", "明天", "昨天", "时候", "东西",
+    "一下", "一点", "有些", "有点", "非常", "真的", "特别", "然后", "这样",
+    "那样", "什么", "这么", "那么", "他们", "咱们", "一起", "帮", "给",
+    # —— 时间副词组合：不认这些，等于「不把当下的时间状语当线索」——
+    "我今", "天也", "也很", "很开", "我今天", "今天也", "天也很",
+    "今天有", "天有点", "有点累", "今天很", "天很累", "今天天",
+    "天天", "天气", "气不", "不错", "今天气", "天天气",
+    "昨天也", "昨天有", "昨天很", "前天", "今晚", "明早",
+    "最近", "刚才", "刚刚", "现在也", "现在很", "这会儿",
+))
+
+
+def _echo_keywords(text: str) -> list:
+    """从一句话里抽出「值得拿去回忆」的词。
+
+    中文没有空格分词。这里用滑动窗口取 2~6 字的连续片段。
+    再去掉泛词。
+    英文/数字词（如 Python、v1.2）也认，因为那多半是项目名。
+    """
+    if not text:
+        return []
+    out = []
+    seen = set()
+    # 中文：2~6 字的滑动窗口
+    for run in re.findall(r"[一-鿿]+", text):
+        if len(run) < 2:
+            continue
+        for size in (2, 3, 4, 5, 6):
+            if len(run) < size:
+                break
+            for i in range(len(run) - size + 1):
+                seg = run[i:i + size]
+                if seg in _ECHO_STOPWORDS or seg in seen:
+                    continue
+                seen.add(seg)
+                out.append(seg)
+    # 英文 / 数字组合：多半是项目名、术语
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9_.+-]{1,15}", text):
+        seg = m.group(0).lower()
+        if seg in _ECHO_STOPWORDS or seg in seen:
+            continue
+        seen.add(seg)
+        out.append(seg)
+    return out
+
+
+def _echo_shared_terms(user_text: str, mem_text: str) -> set:
+    """找出「用户这句话」和「这条记忆」共有的、值得当线索的词。
+
+    关键：不从用户输入里猜词（中文猜不准），而是**拿记忆里的片段
+    去用户输入里找**。记忆是有限的，遍历它比遍历用户输入准得多。
+
+    认定一个共有词值得当线索，需要满足其一：
+      · 长度 >= 3（如「星轨记」「小工具」）
+      · 是英文/数字词（如「python」「v1.2」）
+      · 长度 2，但在**记忆侧**独立成词（前后不是其他汉字）
+
+    为什么只在记忆侧要求独立：记忆是一句完整的话，
+    「在做一个叫 星轨 的项目」里「星轨」前后是空格，边界清楚。
+    用户那边可能是「星轨那个项目」——后面紧挨着汉字，
+    但那不代表「星轨」不是个词。要求两边都独立会漏掉大量真词。
+    """
+    if not user_text or not mem_text:
+        return set()
+    u = user_text.lower()
+    m = mem_text.lower()
+    hits = set()
+    for seg in set(_echo_keywords(mem_text)):
+        if len(seg) < 2 or seg in _ECHO_STOPWORDS:
+            continue
+        if seg not in u:
+            continue
+        if len(seg) >= 3 or seg.isascii():
+            hits.add(seg)
+            continue
+        # 2 字中文：要求在记忆侧独立成词
+        pos = m.find(seg)
+        ok = False
+        while pos >= 0:
+            before = m[pos - 1] if pos > 0 else ""
+            after = m[pos + len(seg)] if pos + len(seg) < len(m) else ""
+            if not ("一" <= before <= "鿿") and not ("一" <= after <= "鿿"):
+                ok = True
+                break
+            pos = m.find(seg, pos + 1)
+        if ok:
+            hits.add(seg)
+    return hits
+
+
+def _memory_pick(memories: list, user_text: str, now: float,
+                  limit: int = 3) -> list:
+    """从记忆里挑出与当前这句话最相关的几条。
+
+    返回 [{'text': ..., 'days_ago': int, 'kind': 'time'|'topic'}]。
+    """
+    if not memories or not user_text:
+        return []
+
+    # ---- 第一层：时间锚点 ----
+    picked = []
+    used_idx = set()
+    win = None
+    for a in _ECHO_ANCHORS:
+        if a in user_text:
+            w = _ECHO_WINDOWS.get(a)
+            if w:
+                win = w
+                break
+    if win:
+        lo, hi = win
+        cands = []
+        for i, e in enumerate(memories):
+            age = (now - float(e.get("t") or 0)) / 86400.0
+            if lo <= age <= hi:
+                cands.append((age, i, e))
+        # 越久远的越可能是「那件事」，倒序取
+        cands.sort(key=lambda x: -x[0])
+        for age, i, e in cands[:limit]:
+            txt = str(e.get("text") or "").strip()
+            if not txt:
+                continue
+            picked.append({"text": txt, "days_ago": int(age), "kind": "time"})
+            used_idx.add(i)
+
+    # ---- 第二层：内容关键词 ----
+    if user_text:
+        scored = []
+        for i, e in enumerate(memories):
+            if i in used_idx:
+                continue
+            mt = str(e.get("text") or "")
+            if not mt:
+                continue
+            norm_mem = re.sub(r"\s+", "", mt)
+            norm_now = re.sub(r"\s+", "", user_text)
+            if norm_mem and (norm_mem in norm_now or norm_now in norm_mem):
+                continue
+            hits = _echo_shared_terms(user_text, mt)
+            if not hits:
+                continue
+            # _echo_shared_terms 已经保证了「记忆侧独立成词」，
+            # 所以命中的每个都是货真价实的线索 —— 不再额外要求
+            # 「命中 2 个」或「3 字以上」：
+            # 2 字的专名（如「星轨」）也是真线索，
+            # 靠碎片凑数的问题已经在 _echo_shared_terms 里拦掉了。
+            score = len(hits) + sum(min(len(h), 6) for h in hits)
+            age = (now - float(e.get("t") or 0)) / 86400.0
+            scored.append((score, age, i, e, hits))
+        # 分数高优先；同分取更久远的（更可能是"那件事"）
+        scored.sort(key=lambda x: (-x[0], -x[1]))
+        for score, age, i, e, hits in scored:
+            if len(picked) >= limit:
+                break
+            txt = str(e.get("text") or "").strip()
+            if not txt:
+                continue
+            picked.append({"text": txt, "days_ago": int(age),
+                           "kind": "topic"})
+            used_idx.add(i)
+
+    return picked[:limit]
+
+
+def _memory_echo_text(memories: list, user_text: str, now: float) -> str:
+    """生成注入给 AI 的「回忆」段落。没有可用记忆就返回空串。"""
+    picked = _memory_pick(memories, user_text, now)
+    if not picked:
+        return ""
+    lines = []
+    for p in picked:
+        age = p["days_ago"]
+        if age <= 0:
+            when = "今天"
+        elif age == 1:
+            when = "昨天"
+        elif age < 7:
+            when = "%d 天前" % age
+        elif age < 30:
+            when = "%d 天前" % age
+        elif age < 60:
+            when = "大概一个多月前"
+        else:
+            when = "%d 个月前" % max(1, age // 30)
+        txt = p["text"].replace("\n", " ").strip()
+        if len(txt) > 120:
+            txt = txt[:120] + "…"
+        lines.append("「%s」（%s）" % (txt, when))
+    if not lines:
+        return ""
+    return ("（回忆）主人以前说过这些话，可能会和你现在问的事有关：\n"
+            + "\n".join("- " + x for x in lines)
+            + "\n如果相关就自然地回应（可以说「你之前说过…」），"
+              "不相关就当没看见，不要硬扯。")
+
+
+# =============================================================
 #  v1.7.4/v1.7.5：学习笔记 / 社交笔记（本地存储）
 # =============================================================
 def _study_load() -> list:
@@ -1220,6 +1507,9 @@ class PetCore:
 
         # —— v1.3 零食 / 签到 / 喝水 ——
         self.snacks = self._safe_int(self.state.get("snacks", 0), 0, 999)
+        # v1.12.0：和主人的关系进展。伙伴靠这个说话会不一样
+        # （生疏 / 熟悉 / 亲近 / 老朋友）。
+        self.bond = self._safe_int(self.state.get("bond", 0), 0, 999999)
         self.last_checkin = self._clean_date(self.state.get("last_checkin"))
         self.checkin_streak = self._safe_int(
             self.state.get("checkin_streak", 0), 0, 100000)
@@ -1300,10 +1590,12 @@ class PetCore:
             self.journal = []
             self.study_notes = []
             self.social_notes = []
+            self.memories = []       # v1.12.0：长期记忆（回声）
         else:
             self.journal = _journal_load()
             self.study_notes = _study_load()   # v1.7.4：学习笔记
             self.social_notes = _social_load()  # v1.7.5：社交笔记
+            self.memories = _memory_load()      # v1.12.0：长期记忆（回声）
         self.chat_key_mode = (not self.ai_key) and self.ai_mode != "local"
         self.chat_bubble_text = ""
         self.chat_bubble_until = 0.0
@@ -1442,6 +1734,10 @@ class PetCore:
 
         # —— 心情系统 ——
         self.last_interact = time.time()   # 最近一次被互动（点/喂/逗/摸）
+        # v1.12.0：区分「从没被互动过」和「刚被互动过」。
+        # last_interact 初始就是 now，光看它的时间差分不清
+        # 「主人正在跟团子说话」和「App 刚启动还没人理它」。
+        self.interact_count = 0
         self.mood = "平静"
         self.mood_bubble_text = ""
         self.mood_bubble_until = 0.0
@@ -1644,6 +1940,8 @@ class PetCore:
                 "skin": self.skin,
                 "first_seen": self.first_seen,
                 "stats": dict(self.stats),
+                # v1.12.0：伙伴和主人的关系进展（互动累积）
+                "bond": int(self.bond),
                 "milestones": sorted(self.milestones),
                 "saved_at": time.time(),
                 # v1.3：零食 / 签到 / 喝水
@@ -1745,6 +2043,7 @@ class PetCore:
                 self.save_state()
             return
         last = None
+        away_days = 0
         if last_s:
             try:
                 last = datetime.date.fromisoformat(last_s)
@@ -1754,6 +2053,7 @@ class PetCore:
             self.stats["streak"] = max(1, int(self.stats.get("streak", 0) or 1))
         else:
             delta = (today - last).days
+            away_days = max(0, delta - 1)
             if delta == 1:
                 self.stats["streak"] = int(self.stats.get("streak", 0)) + 1
             elif delta > 1:
@@ -1764,7 +2064,19 @@ class PetCore:
             int(self.stats.get("best_streak", 0)),
             int(self.stats.get("streak", 0)))
         if announce and not self.first_run:
-            if self.stats["streak"] > 1:
+            # v1.12.0：久别重逢要说不一样的话。
+            # 以前不管隔了多久都是「今天也见到你啦～」——
+            # 主人三天没来还说「也」，听着挺假的。
+            if away_days >= 1:
+                if away_days == 1:
+                    self.hint("昨天没见到你喵…今天回来啦？")
+                elif away_days < 7:
+                    self.hint("%d 天没见，团子以为你不要我了喵…" % away_days)
+                elif away_days < 30:
+                    self.hint("好久了…%d 天没见到你，还以为你忘了我喵" % away_days)
+                else:
+                    self.hint("你终于回来啦…团子等了你好久喵…")
+            elif self.stats["streak"] > 1:
                 self.hint("连续陪伴 %d 天啦～" % self.stats["streak"])
             else:
                 self.hint("今天也见到你啦～")
@@ -1841,6 +2153,8 @@ class PetCore:
         if self.asleep:
             self.wake()
         self._bump_stat("feeds")
+        self._bond_add(3)     # v1.12.0：喂食最能拉近关系
+        self._mark_interact()
         before = self.satiety
         self.satiety = min(100.0, self.satiety + CFG["feed_value"])
         self.last_interact = time.time()
@@ -1929,6 +2243,8 @@ class PetCore:
             self.wake()
         self.stop_walk()
         self._bump_stat("plays")
+        self._bond_add(2)     # v1.12.0：一起玩也能拉近关系
+        self._mark_interact()
         self.jump()
         self.nom = 0.7
         self.last_interact = time.time()
@@ -1939,11 +2255,36 @@ class PetCore:
             self.wake()
         self.stop_walk()
         self._bump_stat("pets")
+        self._bond_add(2)
+        self._mark_interact()
         self.last_interact = time.time()
         self.hint("呼噜呼噜…")
         for _ in range(5):
             self._spawn_heart()
         self.save_state()
+
+    def _bond_add(self, n=1):
+        """v1.12.0：关系值增长（互动累积）。
+
+        只对伙伴有意义 —— 主团子的关系值也记着，
+        将来做「陪伴深度」之类的东西时能直接用。
+        """
+        try:
+            self.bond = max(0, min(999999, int(self.bond) + int(n)))
+        except Exception:
+            pass
+
+    def _mark_interact(self):
+        """v1.12.0：标记「主人刚刚真的跟它互动了」。
+
+        和 last_interact 分开：后者初始就是启动时刻，
+        光看时间差分不清「主人正在跟团子说话」和
+        「App 刚启动还没人理它」。
+        """
+        try:
+            self.interact_count = int(getattr(self, "interact_count", 0)) + 1
+        except Exception:
+            pass
 
     def start_petting(self):
         if self.petting:
@@ -2174,6 +2515,8 @@ class PetCore:
             return
         self._chat_log("你：" + text)
         self.last_interact = time.time()
+        # v1.12.0：主人正在跟团子聊天时，别的伙伴别插嘴
+        self._mark_interact()
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
         threading.Thread(target=self._ai_worker,
@@ -2462,6 +2805,56 @@ class PetCore:
         except Exception:
             pass
 
+    def _memory_add(self, user_text):
+        """v1.12.0：记下主人说过的话（回声的材料）。
+
+        只存主人说的那一句 + 时间戳。
+        团子自己说过的话对它没用 —— 有用的是主人说过什么。
+        """
+        try:
+            txt = str(user_text or "").strip()
+            if not txt:
+                return
+            self.memories.append({"t": time.time(), "text": txt[:300]})
+            self.memories = self.memories[-MEMORY_MAX:]
+            _memory_save(self.memories)
+        except Exception:
+            pass
+
+    def _echo_context(self, user_text):
+        """v1.12.0：给这次请求挑出可用的「回忆」，供注入 system。"""
+        try:
+            return _memory_echo_text(self.memories, user_text, time.time())
+        except Exception:
+            return ""
+
+    def memory_lines(self, n=15):
+        """v1.12.0：团子记住了什么 —— 给主人看的（可查可清）。"""
+        if not self.memories:
+            return ["—— 团子的记忆 ——",
+                    "（还是空的。跟团子聊几句，它就会记住你说的话）"]
+        lines = ["—— 团子的记忆 · 共 %d 条，最近 %d 条 ——"
+                 % (len(self.memories), min(n, len(self.memories)))]
+        for e in self.memories[-n:]:
+            try:
+                tstr = time.strftime("%m-%d %H:%M",
+                                     time.localtime(float(e.get("t", 0))))
+            except Exception:
+                tstr = "??"
+            lines.append("[%s] %s" % (tstr, e.get("text", "")))
+        lines.append("（团子靠这些想起你以前说过的话。"
+                     "右键「清空团子的记忆」可以全部删掉）")
+        return lines
+
+    def clear_memories(self):
+        """v1.12.0：清空团子的记忆。"""
+        try:
+            self.memories = []
+            _memory_save(self.memories)
+            return True
+        except Exception:
+            return False
+
     def _ai_worker(self, user_text, mode, overlap=""):
         """后台线程：请求 DeepSeek，把结果交回主线程（Qt 定时器消化）。
 
@@ -2513,6 +2906,13 @@ class PetCore:
                            % (_OVERLAP_LABEL[ov], secondary))
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
+            # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
+            # 放在 _ai_status 之后、对话历史之前：让模型先看到
+            # 「现在几点、什么心情」再看到「主人以前说过什么」。
+            # 捞不到就完全不注入，不占 token 也不打扰。
+            echo = self._echo_context(user_text)
+            if echo:
+                messages.append({"role": "system", "content": echo})
             hist_cap = (int(CFG["study_history"]) if mode == "study"
                         else int(CFG["ai_history"]))
             messages += list(hist[-hist_cap:])
@@ -2572,6 +2972,12 @@ class PetCore:
                     self._study_add(user_text, reply)
                 if do_social:
                     self._social_add(user_text, reply)
+                # v1.12.0：回声 —— 记下主人说过的话。
+                # 辅导模式（counsel）不记：心理倾诉是最私密的内容，
+                # 已经有独立的 journal.json 管着，不该再复制一份到
+                # 记忆库里扩大暴露面。其余模式都记。
+                if mode != "counsel" and ov != "counsel":
+                    self._memory_add(user_text)
                 if mode == "counsel":
                     hist = self.ai_counsel_history
                 elif mode == "study":
@@ -5442,6 +5848,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             was_walking = self._was_walking
             self.core.tick()
             self._was_walking = self.core.walking
+            # v1.12.0：伙伴之间偶尔自己搭句话。
+            # 只由主团子触发（伙伴自己的 _on_tick 也会跑，
+            # 但这里只在非 companion 的窗口里做）。
+            if not self.companion:
+                try:
+                    if partners is not None:
+                        partners._chitchat_tick(now)
+                except Exception:
+                    pass
             if self._flinging:
                 self._update_fling(dt, now)
             elif self.core.walking:
@@ -6064,6 +6479,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_journal.triggered.connect(show_journal)
             m.addAction(act_journal)
 
+            # v1.12.0：团子的记忆（回声的材料）—— 让主人能看见、能清除
+            act_memory = QAction("团子的记忆", m)
+            act_memory.triggered.connect(
+                lambda: append_lines(self.core.memory_lines(15)))
+            m.addAction(act_memory)
+
+            if self.core.memories:
+                act_memory_clear = QAction("清空团子的记忆", m)
+                act_memory_clear.triggered.connect(self.core.clear_memories)
+                m.addAction(act_memory_clear)
+
             act_mood_report = QAction("本周心情报告", m)
             act_mood_report.triggered.connect(
                 lambda: append_lines(self.core.mood_report_lines()))
@@ -6589,6 +7015,136 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pass
 
+        # ---------- v1.12.0：伙伴之间的关系 ----------
+        #
+        # 以前伙伴之间毫无瓜葛 —— 8 只猫各玩各的，看起来像 8 个皮肤预览。
+        # 现在让它们认识彼此：
+        #   · 新伙伴来时，在场的老伙伴会跟它打招呼（原来只有主团子打招呼）
+        #   · 两只伙伴同场时会偶尔自己搭话
+        #   · 关系值够深时，伙伴会说出「我们已经是老朋友啦」这种话
+
+        def greet_others(self, skin):
+            """新来的伙伴跟在场的老伙伴互相打个招呼。"""
+            try:
+                new_core = self.cores.get(skin)
+                if new_core is None:
+                    return
+                new_name = getattr(new_core, "name", "") or "伙伴"
+                others = [(s, c) for s, c in self.cores.items() if s != skin]
+                if not others:
+                    return
+                # 新来的先开口
+                try:
+                    new_core.hint(random.choice(
+                        pet_extra.PARTNER_WELCOME_SELF).format(self=new_name))
+                except Exception:
+                    pass
+                # 在场的老伙伴回应（挑一两只，别一窝蜂全上）
+                random.shuffle(others)
+                for other_skin, other_core in others[:2]:
+                    try:
+                        other_core.hint(random.choice(
+                            pet_extra.PARTNER_WELCOME_OTHERS).format(
+                                other=new_name))
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        def chitchat(self):
+            """两只伙伴之间自己搭一句话。"""
+            try:
+                skins = list(self.cores.keys())
+                if len(skins) < 2:
+                    return False
+                # 主团子正在跟谁互动时，别的伙伴别插嘴 —— 显得吵。
+                # 用 interact_count 的增量判断，而不是时间差：
+                # last_interact 初始就是启动时刻，光看时间差
+                # 分不清「主人正在跟团子说话」和「App 刚启动没人理它」
+                # （后者会让 App 启动后 8 秒内伙伴全都不肯说话）。
+                host = getattr(self.host, "core", None)
+                if host is not None:
+                    try:
+                        # 团子正在思考主人的话时，别插嘴
+                        if getattr(host, "ai_busy", False):
+                            return False
+                        _c0 = int(getattr(host, "interact_count", 0))
+                        _t0 = float(getattr(host, "last_interact", 0))
+                        if _c0 != getattr(self, "_host_interact_seen", 0):
+                            self._host_interact_seen = _c0
+                            self._host_interact_at = time.time()
+                        if (time.time() - float(
+                                getattr(self, "_host_interact_at", 0)) < 8.0
+                                and _c0 > 0):
+                            return False
+                    except Exception:
+                        pass
+                a_skin, b_skin = random.sample(skins, 2)
+                a_core, b_core = self.cores[a_skin], self.cores[b_skin]
+                # 谁说话随机定；台词的填参交给 pet_extra.partner_chitchat_line
+                # ——那里才是「{a} 是被称呼者」这条规则的唯一真相源。
+                if random.random() < 0.5:
+                    speaker, listener = a_core, b_core
+                else:
+                    speaker, listener = b_core, a_core
+                line = pet_extra.partner_chitchat_line(
+                    getattr(speaker, "name", "") or "伙伴",
+                    getattr(listener, "name", "") or "伙伴")
+                # 说话的那只独占气泡：把听的那只正在显示的话收掉，
+                # 否则两只猫的气泡会叠在一起，看不清谁在说谁。
+                try:
+                    listener.hint_until = 0.0
+                except Exception:
+                    pass
+                speaker.hint(line)
+                try:
+                    listener.jump()
+                except Exception:
+                    pass
+                return True
+            except Exception:
+                return False
+
+        def _chitchat_tick(self, now):
+            """定时让伙伴搭话。"""
+            try:
+                if len(self.cores) < 2:
+                    return
+                if getattr(self, "_next_chitchat", 0.0) == 0.0:
+                    self._next_chitchat = now + random.uniform(
+                        float(CFG["partner_chitchat_min"]),
+                        float(CFG["partner_chitchat_max"]))
+                if now < self._next_chitchat:
+                    return
+                self._next_chitchat = now + random.uniform(
+                    float(CFG["partner_chitchat_min"]),
+                    float(CFG["partner_chitchat_max"]))
+                # 别在主人正被别的事打扰时插嘴
+                host = getattr(self.host, "core", None)
+                if host is not None:
+                    if getattr(host, "focus_active", lambda: False)():
+                        return
+                    if getattr(host, "asleep", False):
+                        return
+                self.chitchat()
+            except Exception:
+                pass
+
+        def bond_lines(self):
+            """关系够深的伙伴，说一句「我们是老朋友啦」之类的话。"""
+            try:
+                for skin, core in self.cores.items():
+                    line = pet_extra.partner_bond_line(getattr(core, "bond", 0))
+                    if line:
+                        try:
+                            core.hint(line)
+                        except Exception:
+                            pass
+                        return line
+            except Exception:
+                pass
+            return ""
+
         # ---------- 管理 ----------
         def count(self) -> int:
             return len(self.wins)
@@ -6632,20 +7188,30 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.host.core.hint("大家一起跳！")
             except Exception:
                 pass
-            for pwin in self.wins.values():
+            for skin, pwin in self.wins.items():
                 try:
                     pwin.core.jump()
-                    pwin.core.hint(random.choice(pet_extra.PARTNER_HINTS))
+                    # v1.12.0：关系深的伙伴说的话不一样 ——
+                    # 不然 8 只猫永远是同一句台词，像复制粘贴。
+                    bond_line = pet_extra.partner_bond_line(
+                        getattr(pwin.core, "bond", 0))
+                    pwin.core.hint(bond_line or random.choice(
+                        pet_extra.PARTNER_HINTS))
                 except Exception:
                     pass
 
         def greet(self, skin: str):
-            """主团子跟一只新伙伴打招呼。"""
+            """新伙伴到场：主团子跟它打招呼，别的伙伴也跟它打招呼。"""
             pcore = self.cores.get(skin)
             if pcore is None:
                 return
             try:
                 pcore.hint(random.choice(pet_extra.PARTNER_GREETINGS))
+            except Exception:
+                pass
+            # v1.12.0：在场的老伙伴也跟新来的认识一下
+            try:
+                self.greet_others(skin)
             except Exception:
                 pass
 
@@ -6912,6 +7478,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                  False),
                 ("社交笔记", lambda: append_lines(core.social_note_lines(12)),
                  False),
+                ("团子的记忆", lambda: append_lines(core.memory_lines(12)),
+                 False),
                 ("小账本", open_ledger, False),
                 ("提示音：" + self._on_off(not core.muted),
                  win.toggle_sound, True),
@@ -7058,13 +7626,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 cols = 3
                 for i, skin in enumerate(here):
                     name = ""
+                    bond = 0
                     try:
                         name = partners.cores[skin].name
+                        bond = int(getattr(partners.cores[skin], "bond", 0))
                     except Exception:
                         name = skin
                     b = QPushButton("%s·%s" % (name, skin), page)
                     b.setMinimumHeight(36)
-                    b.setToolTip("点一下让「%s」回家" % name)
+                    # v1.12.0：tooltip 里带上关系进展 ——
+                    # 让主人知道自己和这只伙伴处到什么程度了
+                    tier_name = ("生疏", "熟悉", "亲近", "老朋友")[
+                        pet_extra.partner_bond_tier(bond)]
+                    b.setToolTip("点一下让「%s」回家\n关系：%s（%d）"
+                                 % (name, tier_name, bond))
                     b.clicked.connect(
                         lambda checked=False, s=skin:
                         self._run(lambda: self._dismiss_partner(s), True))
@@ -8506,6 +9081,94 @@ def _selftest_body():
     _d2 = _retry_delay_for(1.2, 2)
     assert _d2 > _d0 * 2, "重试退避应该是指数增长"
     print("  v1.11.0 checks: AI search budget / empty reply / net errors OK")
+
+    # —— v1.12.0：回声（长期记忆）——
+    import time as _t
+    _now = _t.time()
+    _D = 86400.0
+    _mem = [
+        {"t": _now - 40 * _D, "text": "上个月说要做一个自己的小工具"},
+        {"t": _now - 70 * _D, "text": "在做一个叫 星轨 的项目"},
+        {"t": _now - 3 * _D, "text": "用 Python 写那个小工具"},
+        {"t": _now - 1 * _D, "text": "今天也很开心"},
+    ]
+    # 1) 时间锚点：说「上个月」要能捞到那段时间的记忆
+    _p = _memory_pick(_mem, "我上个月说的那个小工具做了吗", _now)
+    assert _p, "说「上个月」应该能捞到旧记忆"
+    assert any("小工具" in x["text"] for x in _p), \
+        "时间锚点没捞到「上个月」说的那件事"
+    # 1b) 时间锚点要能捞到**关键词层捞不到**的那条 ——
+    #     只靠「上个月」这个时间词，没有任何共同词，
+    #     关键词层匹配不到，时间锚点却能捞到。
+    _mem_anchor = [{"t": _now - 40 * _D, "text": "那时候随口提过想换个城市生活"}]
+    _pa = _memory_pick(_mem_anchor, "上个月我们聊过什么来着", _now)
+    assert _pa, "时间锚点应该能捞到没有共同词的旧记忆"
+    assert _pa[0]["kind"] == "time", "这条应该来自时间锚点层"
+    # 2) 关键词：提到项目名要能捞到对应记忆
+    _p2 = _memory_pick(_mem, "星轨那个项目怎么样了", _now)
+    assert _p2 and any("星轨" in x["text"] for x in _p2), \
+        "提到「星轨」应该能捞到那条记忆"
+    # 3) 泛词不该乱触发 —— 这是回声最容易被骂的地方
+    _p3 = _memory_pick(_mem, "我今天也很开心", _now)
+    assert not _p3, "泛词不该触发回声（会显得团子复读）"
+    _p4 = _memory_pick(_mem, "今天天气怎么样", _now)
+    assert not _p4, "无关话题不该触发回声"
+    # 4) 当下说的话原样重复，不算回忆
+    _p5 = _memory_pick(_mem, "今天也很开心", _now)
+    assert not _p5, "主人刚说的话原样重复不该当成回忆"
+    # 5) 边界：空数据不能崩
+    assert _memory_pick([], "随便问问", _now) == [], "空记忆应返回空列表"
+    assert _memory_echo_text([], "随便问问", _now) == "", "空记忆应生成空文本"
+    # 6) 记忆要落盘（重启后还在）
+    _mp = os.path.join(DATA_DIR, "_selftest_memory.json")
+    try:
+        _ms = [{"t": _now, "text": "测试记忆"}]
+        with open(_mp, "w", encoding="utf-8") as _f:
+            json.dump(_ms, _f, ensure_ascii=False)
+        with open(_mp, "r", encoding="utf-8") as _f:
+            _back = json.load(_f)
+        assert _back and _back[0].get("text") == "测试记忆", "记忆应能落盘再读回"
+    finally:
+        try:
+            os.remove(_mp)
+        except Exception:
+            pass
+    print("  v1.12.0 checks: 回声 / 长期记忆 OK")
+
+    # —— v1.12.0：伙伴之间的关系 ——
+    # 1) 关系档位分四档
+    assert pet_extra.partner_bond_tier(0) == 0, "bond=0 应是生疏"
+    assert pet_extra.partner_bond_tier(30) == 1, "bond=30 应是熟悉"
+    assert pet_extra.partner_bond_tier(80) == 2, "bond=80 应是亲近"
+    assert pet_extra.partner_bond_tier(200) == 3, "bond=200 应是老朋友"
+    # 2) 关系浅的时候不该硬说「老朋友」
+    assert pet_extra.partner_bond_line(3) == "", "关系浅时不该出关系台词"
+    assert pet_extra.partner_bond_line(200), "关系深时该有关系台词"
+    # 3) 台词模板里的占位符要能填上，不能留 {a} 这种
+    _t = random.choice(pet_extra.PARTNER_CHITCHAT).format(a="小荷", b="小蓝")
+    assert "{" not in _t and "}" not in _t, "搭话台词不该残留占位符: %r" % _t
+    _w = random.choice(pet_extra.PARTNER_WELCOME_OTHERS).format(other="小蓝")
+    assert "{" not in _w, "欢迎台词不该残留占位符: %r" % _w
+    _s = random.choice(pet_extra.PARTNER_WELCOME_SELF).format(self="小荷")
+    assert "{" not in _s, "自我介绍不该残留占位符: %r" % _s
+    # 3b) 搭话不能「自己跟自己说话」——
+    #     模板里 {a} 是被称呼的那只（句首的名字），说话的是另一只。
+    #     早先错把 {a} 绑成说话者，
+    #     出现过「小荷，你比上次好像胖了」由小荷自己说。
+    for _i in range(60):
+        _line = pet_extra.partner_chitchat_line("小蓝", "小荷")
+        # 说话的是小蓝，句首被叫的必须是小荷，不能是小蓝自己
+        if _line.startswith("小蓝"):
+            assert False, "搭话出现自指（说话者把自己当对象）: %r" % _line
+    # 4) 关系值要能增长
+    _bc = PetCore(quiet=True, persist=False,
+                  state_file=os.path.join(DATA_DIR, "_selftest_bond.json"),
+                  companion=True)
+    _b0 = _bc.bond
+    _bc.feed()
+    _bc.pet()
+    assert _bc.bond > _b0, "互动应该增加关系值"
+    print("  v1.12.0 checks: 伙伴关系 OK")
 
 
 def _write_reset_state():

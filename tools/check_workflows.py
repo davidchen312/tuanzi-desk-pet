@@ -125,6 +125,19 @@ def check_file(path):
         if has_uses and "steps" in j:
             problems.append("%s: job「%s」调 reusable workflow 时不能带 steps"
                             % (name, jid))
+        # 调用 reusable workflow（本地路径 ./xxx.yml）时，
+        # GitHub 只允许这几个键。写了别的（比如 continue-on-error）
+        # 会让整个工作流被判非法。
+        if has_uses and isinstance(j.get("uses"), str) \
+                and j["uses"].startswith("./"):
+            allowed = {"name", "uses", "with", "secrets", "strategy",
+                       "needs", "if", "concurrency", "permissions"}
+            for k in j.keys():
+                if k not in allowed:
+                    problems.append(
+                        "%s: job「%s」调用 reusable workflow 时不能有「%s」"
+                        "（只允许 %s）—— 多一个键整个工作流就会被判非法"
+                        % (name, jid, k, ", ".join(sorted(allowed))))
 
         # ---- needs 引用必须存在 ----
         for dep in _as_list(j.get("needs")):

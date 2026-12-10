@@ -46,11 +46,15 @@ jobs:
 
   build-arm64:
     # arm64（Apple Silicon runner）—— 拿不到机器就跳过，不影响 x64 发版。
+    #
+    # 注意：调用 reusable workflow 的 job **不能写 continue-on-error**
+    # —— GitHub 的 schema 不允许，会把整个工作流判为非法
+    # （症状：运行 0 个 job 就 failure，页面只写一句 Invalid workflow file）。
+    # 不需要它：publish-x64 只依赖 build-x64，arm64 这腿红不影响发版。
     uses: ./.github/workflows/_build.yml
     with:
       runner: macos-15
       arch: arm64
-    continue-on-error: true
 
   # ---- 把产物发布到 Release ----
   #

@@ -207,6 +207,12 @@ jobs:
       contents: write
 
     steps:
+      # 这个 job 要读 version.json，必须先检出代码。
+      # （拆成独立 job 时漏了 checkout，报的是
+      #  "FileNotFoundError: No such file or directory: 'version.json'"）
+      - name: 检出代码
+        uses: actions/checkout@v4
+
       - name: 读取版本号
         id: ver
         run: |

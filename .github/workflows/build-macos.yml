@@ -147,7 +147,7 @@ jobs:
           echo "产物架构信息: $REAL"
           case "$REAL" in
             *arm64*)   REAL_ARCH=arm64 ;;
-            *x86_64*)  REAL_ARCH=x86_64 ;;
+            *x86_64*)  REAL_ARCH=x64 ;;   # 值必须与 matrix 里的 arch 一致
             *)         REAL_ARCH=unknown ;;
           esac
           echo "期望架构: ${{ matrix.arch }}"

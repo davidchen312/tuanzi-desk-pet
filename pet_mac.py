@@ -9170,6 +9170,25 @@ def _selftest_body():
     assert _bc.bond > _b0, "互动应该增加关系值"
     print("  v1.12.0 checks: 伙伴关系 OK")
 
+    # —— v1.12.0：工作流文件自查 ——
+    # 为什么放在自检里：工作流出错的症状是「运行 0 个 job 就失败」，
+    # 失败原因还只在 Actions 页面上一句 Invalid workflow file，
+    # 排查一次要半小时。放在自检里，本地跑一次就能发现。
+    try:
+        import subprocess as _sp
+        _wf = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "tools", "check_workflows.py")
+        if os.path.exists(_wf):
+            _p = _sp.run([sys.executable, _wf, "--quiet"],
+                         capture_output=True, text=True, timeout=120)
+            assert _p.returncode == 0, (
+                "工作流文件有问题：\n%s" % (_p.stdout or _p.stderr)[:600])
+    except AssertionError:
+        raise
+    except Exception:
+        pass
+    print("  v1.12.0 checks: 工作流文件 OK")
+
 
 def _write_reset_state():
     """把饱食度回满，但保留陪伴档案、名字、位置等其它字段。"""

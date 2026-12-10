@@ -162,8 +162,22 @@ info "6/6 生成 DMG"
 # -------------------------------------------------------------
 if [ "$MAKE_DMG" = "1" ]; then
     rm -f "dist/$APP_NAME.dmg"
-    hdiutil create -volname "$APP_NAME" -srcfolder "$APP" \
-                   -ov -format UDZO "dist/$APP_NAME.dmg" >/dev/null
+    # hdiutil 偶尔会因为卷宗名撞车报 "Resource busy"
+    # （GitHub runner 上尤其容易发生 —— 上一次 hdiutil 还没完全释放，
+    #   这次就想用同一个卷名）。重试几次，并在重试之间清掉残留挂载。
+    _dmg_ok=0
+    for _try in 1 2 3; do
+        if hdiutil create -volname "$APP_NAME" -srcfolder "$APP" \
+                         -ov -format UDZO "dist/$APP_NAME.dmg" >/dev/null 2>&1; then
+            _dmg_ok=1
+            break
+        fi
+        echo "    hdiutil 第 $_try 次失败（Resource busy？），重试..."
+        # 清掉可能残留的挂载点再试
+        hdiutil detach "/Volumes/$APP_NAME" -quiet >/dev/null 2>&1 || true
+        sleep 2
+    done
+    [ "$_dmg_ok" = "1" ] || die "生成 DMG 失败：hdiutil 试了 3 次都不行"
     ok "dist/$APP_NAME.dmg"
 else
     warn "已跳过 DMG"

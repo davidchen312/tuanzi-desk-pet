@@ -56,18 +56,46 @@ jobs:
       runner: macos-15
       arch: arm64
 
+  build-windows:
+    # Windows 版 —— 跨仓库调用 Windows 仓库自己的构建流程。
+    #
+    # 为什么跨仓库调而不是把 Windows 代码搬过来：
+    #  - 构建逻辑只有一份（在 Windows 仓库里），改一处两边生效
+    #  - **签名证书在 Windows 仓库的 secrets 里**，
+    #    跨仓库调用时被调用方用自己的仓库 secrets，
+    #    证书不用复制到这边（GitHub 不允许读出 secret 明文，也就没法搬）
+    #
+    # 两个仓库都是公开的，所以跨仓库 workflow_call 不需要额外 token。
+    #
+    # @ref 必须钉到同一个 tag —— 两平台发的必须是同一个版本的包。
+    uses: davidchen312/tuanzi-desktop-pet/.github/workflows/build-windows.yml@v1.12.0
+    with:
+      # 由本仓库统一发布 Release，这里只构建 + 传产物
+      publish_release: false
+    secrets:
+      # 跨仓库调用时被调用方拿不到自己的 secrets，必须显式传。
+      # 这两个 secret 在本仓库也已配置（与 Windows 仓库同一份证书）。
+      WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
+      WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+
   # ---- 把产物发布到 Release ----
   #
-  # 拆成两个 job，而不是一个等所有矩阵腿：
+  # 拆成多个 job，而不是一个等所有矩阵腿：
   # **needs 会等所有矩阵格** —— arm64 排不到 runner 时它会一直挂着，
   # 连带 x64 明明构建好了也发不出去（实测卡了 9 分钟还没发布）。
   #
   # 现在：
-  #   publish-x64   → 只等 x64 那格，立刻把 x64 发出去（主路径）
-  #   publish-arm64 → 等 arm64 那格，成功后把 arm64 补传进同一个 Release
+  #   publish-x64     → 只等 x64 那格，立刻把 x64 发出去（主路径）
+  #   publish-windows → 等 Windows 那格，把 Windows 产物补传进同一个 Release
+  #   publish-arm64   → 等 arm64 那格，成功后把 arm64 补传进同一个 Release
   #
-  # 两个 job 各自建/更新 Release：action 会先查再决定创建还是追加，
-  # 所以后到的那个只是往里加文件，不会覆盖。
+  # 几个 job 是**串行**的（publish-windows 依赖 publish-x64）：
+  # 两个 job 并发建 Release 会打架（谁先建、另一个撞上 "already exists"），
+  # 实测撞车时建出来的 Release 落成了 draft=true ——
+  # 而 releases/latest 这个 API **不返回 draft**，于是客户端根本看不到新版本。
+  #
+  # 串行不影响速度：x64 该什么时候发还是什么时候发，
+  # 后面的只是往同一个 Release 里追加文件。
 
   publish-x64:
     needs: build-x64
@@ -125,20 +153,85 @@ jobs:
             artifacts/*.zip
           fail_on_unmatched_files: true
 
-  publish-arm64:
+  publish-windows:
     # needs 两个：
-    #   build-arm64  —— 等 arm64 那格真的构建完
-    #   publish-x64  —— 等 x64 已经发布完
+    #   build-windows —— 等 Windows 那格真的构建完
+    #   publish-x64   —— 等 x64 已经发布完
     #
     # 第二个依赖是为了**避免两个 job 同时创建 Release**：
+    # softprops/action-gh-release 遇到不存在的 Release 会新建，
+    # 两个 job 撞在一起时建出来的 Release 会落成 draft=true ——
+    # 而 releases/latest 这个 API **不返回 draft**，
+    # 于是客户端根本看不到新版本（更新检查一直停在旧版）。
+    needs: [build-windows, publish-x64]
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 读取版本号
+        id: ver
+        run: |
+          v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
+          echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: 下载 Windows 产物
+        uses: actions/download-artifact@v4
+        with:
+          # 跨仓库调用时，artifact 归属调用方的 run，
+          # 名字沿用被调用 workflow 里 upload-artifact 定义的那个。
+          pattern: TuanziPet-Windows-v${{ steps.ver.outputs.APP_VERSION }}
+          path: artifacts
+          merge-multiple: true
+
+      - name: 没有 Windows 产物就安静跳过
+        run: |
+          n=$(find artifacts -type f \( -name '*.msix' -o -name '*.msi' -o -name '*.zip' \) 2>/dev/null | wc -l | tr -d ' ')
+          echo "Windows 产物数: $n"
+          if [ "$n" -eq 0 ]; then
+            echo "::notice::这次没拿到 Windows 产物，跳过补传"
+            echo "SKIP_WIN=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: 把 Windows 产物补传进 Release
+        if: env.SKIP_WIN != '1'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
+          draft: false
+          prerelease: false
+          files: |
+            artifacts/*.msix
+            artifacts/*.msi
+            artifacts/*.zip
+            artifacts/*.cer
+          fail_on_unmatched_files: true
+
+  publish-arm64:
+    # needs 三个：
+    #   build-arm64   —— 等 arm64 那格真的构建完
+    #   publish-x64   —— 等 x64 已经发布完
+    #   publish-windows —— 等 Windows 补传完
+    #
+    # 后两个依赖是为了**避免两个 job 同时创建 Release**：
     # softprops/action-gh-release 遇到不存在的 Release 会新建，
     # 实测两个 job 撞在一起时，建出来的 Release 落成了
     # draft=true —— 而 releases/latest 这个 API **不返回 draft**，
     # 于是客户端根本看不到新版本（更新检查一直停在旧版）。
     #
+    # 三个 publish job 串成一条链：x64 → Windows → arm64。
+    # arm64 排最后是因为它最容易拿不到 runner，
+    # 放在最后最不影响其它平台的发布。
+    #
     # 注意：等 publish-x64 不会拖慢 x64 自己的发布，
     # 只是让 arm64 的补传排在后面。
-    needs: [build-arm64, publish-x64]
+    needs: [build-arm64, publish-x64, publish-windows]
     # always()：arm64 拿不到 runner 时安静跳过，不影响 x64 已发布的版本。
     if: always() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest

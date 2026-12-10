@@ -241,11 +241,55 @@ def _bash_syntax_ok(script: str):
         return True, ""          # 检查不了就放过，别误报
 
 
-def check_bash_scripts(path, d):
-    """单独检查各 step 的 run 块能否被 bash 解析。
+def _pwsh_syntax_ok(script: str):
+    """用 pwsh 检查脚本语法。返回 (是否通过, 错误信息)。"""
+    import subprocess
+    import tempfile
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False,
+                                         encoding="utf-8") as f:
+            f.write(script)
+            path = f.name
+        # -NoProfile：不加载用户配置，结果更可复现
+        p = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive",
+                            "-Command",
+                            "$e=$null; "
+                            "[void][System.Management.Automation.Language."
+                            "Parser]::ParseFile('%s',[ref]$null,[ref]$e); "
+                            "if ($e.Count -gt 0) { $e[0].Message; exit 1 }"
+                            % path],
+                           capture_output=True, text=True, timeout=30)
+        msg = (p.stdout or p.stderr or "").strip().splitlines()
+        msg = msg[0] if msg else ""
+        try:
+            os.remove(path)
+        except Exception:
+            pass
+        return p.returncode == 0, msg
+    except FileNotFoundError:
+        return True, ""          # 没装 pwsh，放过
+    except Exception:
+        return True, ""
 
-    YAML 层面看不出来的 bash 错误，靠这一层抓。
-    ${{ ... }} 表达式要先换成占位符 —— 它们不是 bash 语法。
+
+def _script_syntax_ok(script: str, shell: str):
+    """按 shell 选对应的语法检查器。"""
+    sh = (shell or "").lower()
+    if sh in ("pwsh", "powershell"):
+        return _pwsh_syntax_ok(script)
+    if sh in ("bash", "sh", ""):
+        return _bash_syntax_ok(script)
+    return True, ""              # 其它 shell 不检查
+
+
+def check_bash_scripts(path, d):
+    """单独检查各 step 的 run 块能否被对应的 shell 解析。
+
+    YAML 层面看不出来的脚本语法错误，靠这一层抓。
+    ${{ ... }} 表达式要先换成占位符 —— 它们不是 shell 语法。
+
+    注意要按 step 的 shell 字段选检查器：
+    Windows 仓库的脚本是 PowerShell，用 bash 去查会满屏误报。
     """
     problems = []
     name = os.path.basename(path)
@@ -253,6 +297,10 @@ def check_bash_scripts(path, d):
     for jid, j in jobs.items():
         if not isinstance(j, dict):
             continue
+        # 没写 shell 时，Windows runner 上的默认 shell 是 pwsh，
+        # Linux/macOS 上是 bash。
+        runner = str(j.get("runs-on") or "")
+        default_shell = "pwsh" if runner.lower().startswith("windows") else "bash"
         for st in _as_list(j.get("steps")):
             if not isinstance(st, dict):
                 continue
@@ -260,13 +308,15 @@ def check_bash_scripts(path, d):
             if not isinstance(run, str) or not run.strip():
                 continue
             sname = st.get("name", st.get("uses", "?"))
+            shell = st.get("shell") or default_shell
             # 把 GitHub 表达式换成 shell 里的普通字符串
             cleaned = re.sub(r"\$\{\{.*?\}\}", "PLACEHOLDER", run, flags=re.S)
-            ok, msg = _bash_syntax_ok(cleaned)
+            ok, msg = _script_syntax_ok(cleaned, shell)
             if not ok:
+                label = shell or "bash"
                 problems.append(
-                    "%s: job「%s」步骤「%s」的 run 有 bash 语法错误：%s"
-                    % (name, jid, sname, msg[:100]))
+                    "%s: job「%s」步骤「%s」的 run 有 %s 语法错误：%s"
+                    % (name, jid, sname, label, msg[:100]))
     return problems
 
 

@@ -143,8 +143,16 @@ jobs:
       - name: 创建 GitHub Release 并上传
         uses: softprops/action-gh-release@v2
         with:
-          # 不指定 release_notes 时，action 会自动把上一个版本的说明
-          # 整理成「本次更新」列表，省得每次手写。
+          # 说明用仓库里的 RELEASE_NOTES.md（手写的更新要点），
+          # 再让 GitHub 自动把 commit 整理成「本次更新」列表补在后面。
+          #
+          # 之前注释写的是「不指定 release_notes 时 action 会自动整理」——
+          # 那是**不成立**的：action-gh-release 不会自动生成说明，
+          # 不传 release_notes / body_path 就是**空说明**。
+          # （实测发布页确实是一片空白。）
+          # 自动生成要显式开 generate_release_notes。
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: true
           name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false
@@ -206,6 +214,11 @@ jobs:
           name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false
+          # 补传时也带上说明，防止这一步把 Release 的正文覆盖掉。
+          # append_body: true 是关键 —— 不加的话 action 会**替换**整个 body，
+          # 前一个 job（publish-x64）刚写好的说明就没了。
+          body_path: RELEASE_NOTES.md
+          append_body: true
           # 用 artifacts/* 一次匹配全部，不要逐个扩展名列 ——
           # 少列一种类型（比如 .cer），
           # fail_on_unmatched_files 就会因为「这个 pattern 没匹配到」
@@ -276,6 +289,9 @@ jobs:
           name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false
+          # 同上：补传时也带上说明，并追加而不是替换。
+          body_path: RELEASE_NOTES.md
+          append_body: true
           files: |
             artifacts/*.dmg
             artifacts/*.zip

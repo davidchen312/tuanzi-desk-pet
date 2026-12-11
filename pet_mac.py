@@ -71,9 +71,11 @@ import os
 import random
 import re
 import ssl
+import subprocess
 import sys
 import threading
 import time
+import uuid
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -177,6 +179,10 @@ CFG = {
     "power_max_tokens": 400,          # 权限模式回复长度上限
     "power_max_rounds": 4,            # 最多几轮工具调用
     "power_file_max": 20000,          # 单次读文件字符上限
+    # —— v1.14.0 语音朗读（TTS，macOS say）——
+    "tts_enabled": False,             # 默认关，设置里手动开
+    "tts_voice": "Meijia",            # 默认美佳（软萌普通话女声）
+    "tts_rate": 170,                  # 语速（字/分钟），慢一点更软
     # —— v1.5 串门（局域网发现 + TCP 会话）——
     "net_udp_port": 45678,
     "net_tcp_port": 45679,
@@ -220,9 +226,25 @@ STUDY_FILE = os.path.join(DATA_DIR, "study.json")      # v1.7.4：学习笔记
 SOCIAL_FILE = os.path.join(DATA_DIR, "social.json")    # v1.7.5：社交笔记
 MEMORY_FILE = os.path.join(DATA_DIR, "memory.json")    # v1.12.0：长期记忆（回声）
 MEMORY_MAX = 500                                      # 最多保留多少条
+DIARY_FILE = os.path.join(DATA_DIR, "diary.json")      # v1.13.0：团子的内心日记
+DIARY_MAX = 365                                       # 最多保留多少条（一整年）
+# 内心日记的「每日快照」字段：跨天时用当前 stats 减快照，算出今天多了多少互动
+DIARY_SNAPSHOT_KEYS = ("feeds", "pets", "plays", "water_cups",
+                       "focus_minutes", "checkins")
+FRIENDS_FILE = os.path.join(DATA_DIR, "friends.json")  # v1.13.0：串门好友档案
+FRIENDS_MAX = 200                                     # 最多记住多少位好友
 
 # 渲染倍率：Retina 屏在 main() 里设为 2，逻辑布局不变、画面更清晰
 S = 1.0
+
+# v1.14.0：语音朗读可选的 macOS 中文嗓音（软萌优先）
+TTS_VOICES = (
+    ("Meijia", "美佳（软萌女声，推荐）"),
+    ("Tingting", "婷婷（标准女声）"),
+    ("Shelley", "Shelley（温柔女声）"),
+    ("Sandy", "Sandy（女声）"),
+    ("Flo", "Flo（女声）"),
+)
 
 # 心情气泡里偶尔冒出来的台词（和角色设定集对应）
 MOOD_LINES = {
@@ -1127,6 +1149,211 @@ def _memory_save(entries: list):
         pass
 
 
+# =============================================================
+#  v1.13.0：团子的内心日记
+#
+#  做什么：让团子用第一人称写下「主人今天陪我做了什么」。
+#  和月报不同：月报是给主人的数据汇总，日记是团子眼里的这一天。
+#
+#  纯本地模板拼装，不碰模型、不碰网络 —— 零 token。
+#  跨天时把「刚过去的一天」归档成一篇，落盘 diary.json。
+# =============================================================
+def _diary_load() -> list:
+    try:
+        with open(DIARY_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            return [e for e in d if isinstance(e, dict)][-DIARY_MAX:]
+    except Exception:
+        pass
+    return []
+
+
+def _diary_save(entries: list):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(DIARY_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries[-DIARY_MAX:], f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def _friends_load() -> dict:
+    """v1.13.0：串门好友档案。键是对方稳定 uid。"""
+    try:
+        with open(FRIENDS_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            out = {}
+            for uid, e in d.items():
+                if isinstance(e, dict):
+                    out[str(uid)] = e
+            return out
+    except Exception:
+        pass
+    return {}
+
+
+def _friends_save(friends: dict):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        items = list(friends.items())[-FRIENDS_MAX:]
+        with open(FRIENDS_FILE, "w", encoding="utf-8") as f:
+            json.dump(dict(items), f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def _diary_compose_lines(name, day_label, counts, said_today):
+    """拼出团子第一人称的一篇日记（纯本地模板，不碰模型）。
+
+    counts     今日互动增量 dict：feeds/pets/plays/water_cups/
+               focus_minutes/checkins
+    said_today 主人今天说过的话（按时间顺序）。
+    """
+    name = str(name or "团子")
+    feeds = int(counts.get("feeds", 0) or 0)
+    pets = int(counts.get("pets", 0) or 0)
+    plays = int(counts.get("plays", 0) or 0)
+    water = int(counts.get("water_cups", 0) or 0)
+    focus = int(counts.get("focus_minutes", 0) or 0)
+    checkins = int(counts.get("checkins", 0) or 0)
+
+    lines = ["—— %s的日记 · %s ——" % (name, day_label)]
+    parts = []
+    if feeds:
+        parts.append("喂了我 %d 顿" % feeds)
+    if pets:
+        parts.append("摸了我 %d 次" % pets)
+    if plays:
+        parts.append("陪我玩了 %d 次" % plays)
+    if water:
+        parts.append("提醒我喝了 %d 杯水" % water)
+    if focus:
+        parts.append("陪我专注了 %d 分钟" % focus)
+    if checkins:
+        parts.append("签到了 %d 次" % checkins)
+    if parts:
+        lines.append("今天主人" + "、".join(parts) + "，好开心喵～")
+    else:
+        lines.append("今天主人有点忙，没怎么陪我，不过我还是乖乖等你回来喵。")
+
+    quote = None
+    for t in (said_today or []):
+        t = str(t or "").strip()
+        if not t:
+            continue
+        quote = t if len(t) <= 40 else (t[:40] + "…")
+    if quote:
+        lines.append("主人还跟我说：「%s」" % quote)
+
+    lines.append("明天也要一直喜欢主人喵～")
+    return lines
+
+
+# =============================================================
+#  v1.13.0：随口设提醒（纯本地解析，零 token）
+#
+#  主人随口说「20 分钟后提醒我喝水」「下午三点提醒我开会」，
+#  团子在本地解析出「时间 + 内容」，设置定时提醒，并回一句确认。
+#  不碰模型、不碰网络 —— 本地 Ollama 模式也能用，且不花 token。
+# =============================================================
+_CN_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+              "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def _cn_num(s):
+    """把中文数字或阿拉伯数字转成 int（支持「三」「十」「二十」「二十三」）。"""
+    s = str(s or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    if s == "十":
+        return 10
+    if "十" in s:
+        parts = s.split("十", 1)
+        tens = _CN_DIGITS.get(parts[0], 1) if parts[0] else 1
+        ones = _CN_DIGITS.get(parts[1], 0) if parts[1] else 0
+        return tens * 10 + ones
+    return _CN_DIGITS.get(s)
+
+
+def _remind_content(text, match):
+    """去掉命中的时间短语，提取提醒内容；空则给默认。"""
+    s = (text[:match.start()] + " " + text[match.end():])
+    s = re.sub(r"(请|帮我|记得|提醒我|提醒一下|提醒|叫我|喊我|别忘了)\s*",
+               "", s)
+    s = re.sub(r"\s+", " ", s).strip(" ，。,.、！!?？~～")
+    if not s:
+        return "该休息一下啦"
+    return s[:40]
+
+
+def _parse_remind(text):
+    """解析「X 分钟后 / X 点提醒我」这类口头提醒。
+
+    命中返回 (due_ts, content)，否则返回 None。
+    """
+    t = str(text or "").strip()
+    if not t:
+        return None
+    # 必须有明确的提醒意图词，避免把普通聊天误判成提醒。
+    if not any(k in t for k in ("提醒", "叫我", "喊我", "记得", "别忘了")):
+        return None
+    now = time.time()
+
+    # ---- 相对时间：X 分钟后 / 半小时后 / X 小时后 / X 秒后 ----
+    m = re.search(r"(\d+)\s*分钟(?!前)(?:后|以后|之后)?", t)
+    if m:
+        return (now + int(m.group(1)) * 60.0, _remind_content(t, m))
+    m = re.search(r"半(?:个)?小时(?!前)(?:后|以后)?", t)
+    if m:
+        return (now + 30 * 60.0, _remind_content(t, m))
+    m = re.search(r"(\d+)\s*小时(?!前)(?:后|以后|之后)?", t)
+    if m:
+        return (now + int(m.group(1)) * 3600.0, _remind_content(t, m))
+    m = re.search(r"(\d+)\s*秒(?!前)(?:后|以后)?", t)
+    if m and int(m.group(1)) >= 10:
+        return (now + int(m.group(1)), _remind_content(t, m))
+
+    # ---- 绝对时间：下午 3 点 / 下午三点 / 3 点 20 分 / 15:30 ----
+    m = re.search(r"(上午|下午|晚上|中午|早上)?\s*"
+                  r"([0-9一二三四五六七八九十两]+)\s*[点时]"
+                  r"(?:\s*([0-9一二三四五六七八九十两]+)\s*分)?", t)
+    if m:
+        mer = m.group(1) or ""
+        hour = _cn_num(m.group(2))
+        minute = _cn_num(m.group(3)) if m.group(3) else 0
+        if (hour is not None and minute is not None
+                and hour <= 24 and minute <= 59):
+            if mer in ("下午", "晚上") and hour < 12:
+                hour += 12
+            elif mer in ("上午", "早上") and hour == 12:
+                hour = 0
+            elif mer == "中午" and hour < 11:
+                hour = 12
+            lt = time.localtime(now)
+            due = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday,
+                               hour, minute, 0, 0, 0, -1))
+            if due <= now + 30:
+                due += 86400.0
+            return (due, _remind_content(t, m))
+    m = re.search(r"(\d{1,2}):(\d{2})", t)
+    if m:
+        hour = int(m.group(1))
+        minute = int(m.group(2))
+        if hour <= 23 and minute <= 59:
+            lt = time.localtime(now)
+            due = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday,
+                               hour, minute, 0, 0, 0, -1))
+            if due <= now + 30:
+                due += 86400.0
+            return (due, _remind_content(t, m))
+
+    return None
+
+
 # ---- 线索提取（纯本地，不依赖向量库 / 网络）----
 #
 # 约束：本地 Ollama 模式必须也能用，所以这里不碰任何模型、不碰网络，
@@ -1591,11 +1818,43 @@ class PetCore:
             self.study_notes = []
             self.social_notes = []
             self.memories = []       # v1.12.0：长期记忆（回声）
+            self.diary = []          # v1.13.0：内心日记（伙伴不写）
         else:
             self.journal = _journal_load()
             self.study_notes = _study_load()   # v1.7.4：学习笔记
             self.social_notes = _social_load()  # v1.7.5：社交笔记
             self.memories = _memory_load()      # v1.12.0：长期记忆（回声）
+            self.diary = _diary_load()          # v1.13.0：内心日记
+        # v1.13.0：内心日记的「每日快照」——跨天时用它算出今天多了多少互动。
+        snap = self.state.get("diary_snapshot")
+        self.diary_snapshot = {"day": ""}
+        if isinstance(snap, dict):
+            for k in DIARY_SNAPSHOT_KEYS:
+                try:
+                    self.diary_snapshot[k] = int(snap.get(k, 0) or 0)
+                except Exception:
+                    self.diary_snapshot[k] = 0
+            self.diary_snapshot["day"] = str(snap.get("day") or "")
+        else:
+            for k in DIARY_SNAPSHOT_KEYS:
+                self.diary_snapshot[k] = 0
+        # v1.13.0：随口设提醒（跨重启保留）
+        self.reminders = []
+        saved_rems = self.state.get("reminders")
+        if isinstance(saved_rems, list):
+            for r in saved_rems:
+                if isinstance(r, dict) and isinstance(r.get("due"), (int, float)):
+                    self.reminders.append({"due": float(r["due"]),
+                                           "content": str(r.get("content", ""))})
+        # v1.14.0：语音朗读（TTS）
+        self.tts_enabled = self._safe_bool(
+            self.state.get("tts_enabled", CFG["tts_enabled"]),
+            bool(CFG["tts_enabled"]))
+        self.tts_voice = str(self.state.get("tts_voice", CFG["tts_voice"])
+                             or CFG["tts_voice"])
+        self.tts_rate = self._safe_int(
+            self.state.get("tts_rate", CFG["tts_rate"]), 100, 400)
+        self._tts_proc = None       # 正在播放的 say 进程（可打断）
         self.chat_key_mode = (not self.ai_key) and self.ai_mode != "local"
         self.chat_bubble_text = ""
         self.chat_bubble_until = 0.0
@@ -1627,6 +1886,13 @@ class PetCore:
         self.net_enabled = (bool(persist)
                             and not self.companion
                             and not bool(os.environ.get("DESKCAT_NO_NET")))
+        # v1.13.0：稳定 pet_id —— 跨设备记忆靠它认人，首次生成后随 state 持久化
+        self.pet_id = str(self.state.get("pet_id") or "").strip()
+        if not self.pet_id:
+            self.pet_id = uuid.uuid4().hex[:12]
+            self.state["pet_id"] = self.pet_id
+        # v1.13.0：串门好友档案（跨设备记忆）
+        self.friends = _friends_load() if not self.companion else {}
         self.nm = None
         if not self.companion:
             self.nm = pet_net.NetManager(
@@ -1639,11 +1905,12 @@ class PetCore:
                 peer_ttl=CFG["net_peer_ttl"],
                 visit_seconds=CFG["net_visit_seconds"],
                 loopback=bool(os.environ.get("DESKCAT_ANNOUNCE_LOOPBACK")),
-                color=self.pet_color)
+                color=self.pet_color,
+                pet_id=self.pet_id)
             self.nm.on_peers_changed = lambda lst: self.net_pending.append(
                 ("peers", lst))
-            self.nm.on_guest_in = lambda n, c, ip: self.net_pending.append(
-                ("guest_in", n, c))
+            self.nm.on_guest_in = lambda n, c, ip, uid="": self.net_pending.append(
+                ("guest_in", n, c, uid))
             self.nm.on_guest_left = lambda: self.net_pending.append(("guest_out",))
             self.nm.on_travel_result = lambda ok, why: self.net_pending.append(
                 ("travel", ok, why))
@@ -1972,6 +2239,15 @@ class PetCore:
                 "proactive_enabled": self.proactive_enabled,
                 "proactive_used": {k: float(v) for k, v
                                    in self.proactive_used.items()},
+                # v1.13.0：内心日记的每日快照（跨天算增量用）
+                "diary_snapshot": dict(self.diary_snapshot),
+                # v1.13.0：随口设提醒（跨重启保留）
+                "reminders": [{"due": float(r["due"]), "content": r["content"]}
+                              for r in self.reminders],
+                # v1.14.0：语音朗读
+                "tts_enabled": bool(self.tts_enabled),
+                "tts_voice": self.tts_voice,
+                "tts_rate": int(self.tts_rate),
             })
             if x is not None:
                 data["x"], data["y"] = int(x), int(y)
@@ -2052,6 +2328,8 @@ class PetCore:
         if last is None:
             self.stats["streak"] = max(1, int(self.stats.get("streak", 0) or 1))
         else:
+            # v1.13.0：归档「上次陪伴日」的内心日记（跨天 / 久别重逢时）
+            self._diary_archive(last)
             delta = (today - last).days
             away_days = max(0, delta - 1)
             if delta == 1:
@@ -2084,6 +2362,72 @@ class PetCore:
                 self._spawn_heart()
         self._check_milestones(save=False)
         self.save_state()
+
+    # ---------------- v1.13.0 内心日记 ----------------
+    def _diary_archive(self, last_date):
+        """把「上次陪伴日」归档成一篇团子日记（只对主团子）。
+
+        last_date : datetime.date，上次陪伴日。
+        今日增量 = 当前累计 stats - 上次快照；只取 last_date 当天
+        主人说过的话，避免把几天前的话算进这一天。
+        """
+        if self.companion:
+            return
+        try:
+            day_label = "%d月%d日" % (last_date.month, last_date.day)
+            counts = {}
+            for k in DIARY_SNAPSHOT_KEYS:
+                counts[k] = max(0, int(self.stats.get(k, 0) or 0)
+                                - int(self.diary_snapshot.get(k, 0) or 0))
+            day0 = time.mktime(last_date.timetuple())
+            day1 = day0 + 86400.0
+            said = []
+            for e in self.memories:
+                if not isinstance(e, dict):
+                    continue
+                t = float(e.get("t", 0) or 0)
+                if day0 <= t < day1:
+                    said.append(str(e.get("text", "") or ""))
+            lines = _diary_compose_lines(self.name, day_label, counts, said)
+            if lines:
+                self.diary.append({"t": time.time(), "day": day_label,
+                                   "lines": lines})
+                self.diary = self.diary[-DIARY_MAX:]
+                _diary_save(self.diary)
+        except Exception:
+            pass
+        finally:
+            # 无论归档是否成功，都把快照推进到当前累计。
+            for k in DIARY_SNAPSHOT_KEYS:
+                try:
+                    self.diary_snapshot[k] = int(self.stats.get(k, 0) or 0)
+                except Exception:
+                    self.diary_snapshot[k] = 0
+            self.diary_snapshot["day"] = datetime.date.today().isoformat()
+
+    def diary_lines(self, n=10):
+        """v1.13.0：团子的日记 —— 给主人看的（可读）。"""
+        if not self.diary:
+            return ["—— 团子的日记 ——",
+                    "（还没有日记。跨天之后，团子会写下每天的小事）"]
+        out = ["—— 团子的日记 · 共 %d 篇，最近 %d 篇 ——"
+               % (len(self.diary), min(n, len(self.diary)))]
+        for e in self.diary[-n:]:
+            out.append("")
+            for ln in (e.get("lines") or []):
+                out.append(str(ln))
+        out.append("")
+        out.append("（团子眼里的每一天。右键「清空团子的日记」可删）")
+        return out
+
+    def clear_diary(self):
+        """v1.13.0：清空团子的日记。"""
+        try:
+            self.diary = []
+            _diary_save(self.diary)
+            return True
+        except Exception:
+            return False
 
     def _bump_stat(self, key: str, n: int = 1):
         try:
@@ -2502,6 +2846,57 @@ class PetCore:
         self.chat_bubble_text = text
         self.chat_bubble_until = time.time() + secs
 
+    # ---------------- v1.14.0 语音朗读（TTS） ----------------
+    def _tts_clean(self, text):
+        """把 AI 回复清理成适合朗读的纯文本（去掉机读标记/颜文字/Markdown）。"""
+        txt = str(text or "").strip()
+        if not txt:
+            return ""
+        txt = re.sub(r"§[^§]*§", "", txt)                  # 辅导模式机读标记
+        txt = re.sub(r"[*#`\[\]()（）{}<>|_~^\-]+", "", txt)  # Markdown / 颜文字符号
+        txt = re.sub(r"[@＠><=;:]+", "", txt)               # 颜文字残留符号
+        txt = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9，。！？、；：,.!? ]+", "", txt)
+        txt = re.sub(r"\s+", " ", txt).strip()
+        return txt
+
+    def _speak(self, text):
+        """v1.14.0：用 macOS say 朗读一句（软萌女声，可打断）。"""
+        if not self.tts_enabled or self.muted or sys.platform != "darwin":
+            return
+        txt = self._tts_clean(text)
+        if not txt:
+            return
+        try:
+            self.stop_speech()     # 上一句还没念完就先停掉
+            self._tts_proc = subprocess.Popen(
+                ["say", "-v", self.tts_voice, "-r", str(self.tts_rate), txt],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            self._tts_proc = None
+
+    def stop_speech(self):
+        """v1.14.0：取消正在播放的语音。"""
+        p = self._tts_proc
+        self._tts_proc = None
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+
+    def set_tts(self, enabled=None, voice=None, rate=None):
+        """v1.14.0：开关 / 换嗓音 / 调语速。返回当前开关状态。"""
+        if enabled is not None:
+            self.tts_enabled = bool(enabled)
+        if voice is not None:
+            self.tts_voice = str(voice)
+        if rate is not None:
+            self.tts_rate = max(100, min(400, int(rate)))
+        if not self.tts_enabled:
+            self.stop_speech()
+        self.save_state()
+        return self.tts_enabled
+
     def send_chat(self, text):
         """聊天窗提交一条消息（含 Key 模式 / 忙碌检查）。"""
         text = (text or "").strip()
@@ -2517,11 +2912,71 @@ class PetCore:
         self.last_interact = time.time()
         # v1.12.0：主人正在跟团子聊天时，别的伙伴别插嘴
         self._mark_interact()
+        # v1.13.0：随口设提醒 —— 本地识别「X分钟后/X点提醒」，零 token
+        remind = self._try_remind(text)
+        if remind is not None:
+            self._chat_log("团子：" + remind)
+            self._chat_bubble(remind)
+            return
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
         threading.Thread(target=self._ai_worker,
                          args=(text, self.ai_mode, self.overlap_mode),
                          daemon=True).start()
+
+    # ---------------- v1.13.0 随口设提醒 ----------------
+    def _try_remind(self, text):
+        """本地识别「X分钟后/X点提醒我」，命中则设置定时器并返回确认文案。"""
+        try:
+            parsed = _parse_remind(text)
+        except Exception:
+            parsed = None
+        if not parsed:
+            return None
+        due, content = parsed
+        self.reminders.append({"due": due, "content": content})
+        self.reminders.sort(key=lambda r: r["due"])
+        self.save_state()
+        gap = max(1, int(round(due - time.time())))
+        if gap < 60:
+            when = "%d 秒" % gap
+        elif gap < 3600:
+            when = "%d 分钟" % ((gap + 59) // 60)
+        else:
+            when = "%d 小时%d 分钟" % (gap // 3600, (gap % 3600 + 59) // 60)
+        return "好呀，%s后提醒你「%s」～" % (when, content)
+
+    def _update_reminders(self, now):
+        """v1.13.0：检查到点的口头提醒，逐个提示。"""
+        if not self.reminders:
+            return
+        fired = [r for r in self.reminders if now >= r["due"]]
+        if not fired:
+            return
+        for r in fired:
+            self.hint("叮～提醒你：%s" % r["content"])
+            if not self.muted and self.on_beep:
+                self.on_beep("fanfare")
+        self.reminders = [r for r in self.reminders if now < r["due"]]
+        self.save_state()
+
+    def reminder_lines(self):
+        """v1.13.0：待办提醒列表 —— 给主人看的。"""
+        if not self.reminders:
+            return ["—— 待办提醒 ——", "（现在没有待提醒的事）"]
+        out = ["—— 待办提醒 · 共 %d 条 ——" % len(self.reminders)]
+        now = time.time()
+        for r in self.reminders:
+            gap = int(round(r["due"] - now))
+            if gap < 60:
+                when = "%d 秒后" % max(0, gap)
+            elif gap < 3600:
+                when = "%d 分钟后" % ((gap + 59) // 60)
+            else:
+                when = "%d 小时%d 分钟后" % (gap // 3600,
+                                             (gap % 3600 + 59) // 60)
+            out.append("[%s] %s" % (when, r["content"]))
+        return out
 
     def _set_api_key(self, raw) -> bool:
         key = str(raw or "").strip().strip('"').strip("'").strip()
@@ -3009,6 +3464,7 @@ class PetCore:
                         self._chat_log("  %s %s" % ("✅" if aok else "⚠️", label))
                 self._chat_log("团子：" + reply)
                 self._chat_bubble(reply)
+                self._speak(reply)      # v1.14.0：语音朗读（软萌女声，可关）
                 if (mode == "counsel" or ov == "counsel") \
                         and meta.get("risk"):
                     self._chat_log("【安全提示】如果你正在经历严重难受或有伤害自己的"
@@ -3058,11 +3514,13 @@ class PetCore:
                 if self.guest and self.guest.get("phase") == "leave":
                     self.guest = None
                 if self.guest is None:
+                    uid = ev[3] if len(ev) > 3 else ""
                     self.guest = {"name": ev[1], "color": ev[2],
+                                  "uid": uid,
                                   "phase": "enter", "x": -self.sw,
                                   "hop": 0.0, "hop_vel": 0.0,
                                   "nx": 0.0, "bump": 0.0, "_bump_at": 0.0}
-                    self.hint("%s 家的团子来玩啦！" % ev[1])
+                    self.hint(self._friend_met(uid, ev[1], ev[2]))
                     if not self.muted and self.on_beep:
                         self.on_beep("feed")
             elif ev[0] == "guest_out":
@@ -3139,6 +3597,135 @@ class PetCore:
         self.net_room = ""
         self.save_state()
         self.hint("已退出暗号房间")
+
+    # ---------------- v1.13.0 跨设备记忆（好友档案） ----------------
+    def _friend_met(self, uid, name, color):
+        """v1.13.0：记录一次见面。返回给主人看的提示文案。"""
+        name = str(name or "团子")
+        now = time.time()
+        if not uid:
+            return "%s 家的团子来玩啦！" % name
+        try:
+            col = [max(0, min(255, int(v))) for v in list(color)[:3]]
+        except Exception:
+            col = [255, 150, 90]
+        f = self.friends.get(uid)
+        if f:
+            old_last = float(f.get("last_seen", now) or now)
+            gap_days = int((now - old_last) / 86400.0)
+            f["name"] = name
+            f["color"] = col
+            f["last_seen"] = now
+            f["visits"] = int(f.get("visits", 0) or 0) + 1
+            f["bond"] = int(f.get("bond", 0) or 0) + 1
+            _friends_save(self.friends)
+            if gap_days <= 0:
+                return "%s 又来啦，老朋友～" % name
+            return "%s 又来了！上次见面是 %d 天前，欢迎回来～" % (
+                name, max(1, gap_days))
+        self.friends[uid] = {"name": name, "color": col,
+                             "first_seen": now, "last_seen": now,
+                             "visits": 1, "bond": 1}
+        _friends_save(self.friends)
+        return "新朋友「%s」来玩啦！团子记住它了～" % name
+
+    def friend_lines(self, n=20):
+        """v1.13.0：好友列表 —— 给主人看的。"""
+        if not self.friends:
+            return ["—— 团子的朋友 ——",
+                    "（还没有串门交到朋友。等朋友来串门，团子会记住它）"]
+        items = sorted(self.friends.values(),
+                       key=lambda f: float(f.get("last_seen", 0) or 0),
+                       reverse=True)
+        out = ["—— 团子的朋友 · 共 %d 位 ——" % len(items)]
+        for f in items[:n]:
+            name = str(f.get("name", "团子"))
+            visits = int(f.get("visits", 0) or 0)
+            bond = int(f.get("bond", 0) or 0)
+            last = float(f.get("last_seen", 0) or 0)
+            days = int((time.time() - last) / 86400.0)
+            when = "今天" if days <= 0 else ("昨天" if days == 1
+                                             else "%d 天前" % days)
+            out.append("%s · 见过 %d 次 · 好感 %d · %s"
+                       % (name, visits, bond, when))
+        out.append("")
+        out.append("（团子靠这个认出老朋友。右键「清空团子的朋友」可删）")
+        return out
+
+    def clear_friends(self):
+        """v1.13.0：清空好友档案。"""
+        try:
+            self.friends = {}
+            _friends_save(self.friends)
+            return True
+        except Exception:
+            return False
+
+    # ---------------- v1.13.0 好友合影 ----------------
+    def export_guest_photo(self):
+        """串门时生成一张「主人团子 + 客猫」同框的合影卡片 PNG。"""
+        g = self.guest
+        if not g or g.get("phase") == "leave":
+            return False, "现在没有客人在，等朋友来串门再合影吧"
+        try:
+            me = self._sprite(1.0, 1.0, (1.0, 1.0, 1.0))
+            try:
+                rm, gm, bm = g["color"]
+                gtint = (min(1.6, max(0.55, rm / 128.0)),
+                         min(1.6, max(0.55, gm / 128.0)),
+                         min(1.6, max(0.55, bm / 128.0)))
+            except Exception:
+                gtint = (1.0, 1.0, 1.0)
+            guest = self._tinted(gtint[0], gtint[1], gtint[2])
+            h = max(me.height, guest.height)
+            if me.height != h:
+                me = me.resize((max(1, int(me.width * h / me.height)), h),
+                               Image.LANCZOS)
+            if guest.height != h:
+                guest = guest.resize(
+                    (max(1, int(guest.width * h / guest.height)), h),
+                    Image.LANCZOS)
+
+            pad = 28
+            W = pad * 2 + me.width + guest.width + 48
+            H = pad * 2 + h + 96
+            card = Image.new("RGBA", (W, H), (255, 250, 244, 255))
+            d = ImageDraw.Draw(card)
+            for y in range(H):
+                t = y / max(1, H - 1)
+                d.line([(0, y), (W, y)],
+                       fill=(int(255 - 9 * t), int(246 - 6 * t),
+                             int(232 - 4 * t), 255))
+            floor = pad + h
+            d.line([(pad, floor + 8), (W - pad, floor + 8)],
+                   fill=(228, 214, 202, 255), width=2)
+            card.alpha_composite(me, (pad, pad))
+            card.alpha_composite(guest, (W - pad - guest.width, pad))
+
+            f_name = pet_extra.load_font(16, bold=True)
+            if f_name:
+                d.text((pad, floor + 18), "我：%s" % self.name,
+                       font=f_name, fill=(84, 66, 56, 255))
+                gname = str(g.get("name", "邻居"))
+                tw = pet_extra.text_width(d, gname, f_name)
+                d.text((W - pad - tw, floor + 18), gname,
+                       font=f_name, fill=(84, 66, 56, 255))
+            f_sub = pet_extra.load_font(12)
+            if f_sub:
+                date_s = time.strftime("%Y-%m-%d")
+                d.text((pad, floor + 46), "%s · 团子和朋友" % date_s,
+                       font=f_sub, fill=(150, 128, 112, 255))
+
+            out_dir = os.path.join(os.path.expanduser("~"), "Pictures",
+                                   "团子合影")
+            os.makedirs(out_dir, exist_ok=True)
+            path = os.path.join(out_dir, "合影-%s.png"
+                                % time.strftime("%Y%m%d-%H%M%S"))
+            if pet_extra.save_png(card, path):
+                return True, path
+            return False, "保存失败，请检查图片目录权限"
+        except Exception as e:
+            return False, "合影生成失败：%s" % str(e)[:60]
 
     def _visit_peer(self, peer):
         if self.away or self._visit_pending:
@@ -3768,6 +4355,25 @@ class PetCore:
             _ai_save_config(cfg)
             changed = True
 
+        # v1.14.0：语音朗读（开关 / 嗓音 / 语速）
+        tts_enabled = self._safe_bool(
+            values.get("tts_enabled", self.tts_enabled), self.tts_enabled)
+        tts_voice = str(values.get("tts_voice", self.tts_voice)
+                        or self.tts_voice)
+        tts_rate = self._safe_int(
+            values.get("tts_rate", self.tts_rate), 100, 400)
+        if (tts_enabled, tts_voice, tts_rate) != (
+                self.tts_enabled, self.tts_voice, self.tts_rate):
+            self.tts_enabled = tts_enabled
+            self.tts_voice = tts_voice
+            self.tts_rate = tts_rate
+            self.state["tts_enabled"] = tts_enabled
+            self.state["tts_voice"] = tts_voice
+            self.state["tts_rate"] = tts_rate
+            if not tts_enabled:
+                self.stop_speech()
+            changed = True
+
         if changed:
             self.last_interact = time.time()
             if night_changed:
@@ -4030,6 +4636,9 @@ class PetCore:
 
         # —— 喝水提醒：白天每隔一段时间轻轻说一句 ——
         self._update_water(now)
+
+        # —— v1.13.0 随口设提醒：到点逐个提示 ——
+        self._update_reminders(now)
 
         # —— 心情气泡：偶尔冒一句心情台词（睡觉/专注时不冒）——
         if (not self.asleep and not self.focus_active()
@@ -5666,6 +6275,33 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             ai_form.addRow("本地模型名", local_model_edit)
             outer.addWidget(ai_group)
 
+            # v1.14.0：语音朗读
+            tts_group = QGroupBox("语音朗读（团子开口说话）")
+            tts_form = QFormLayout(tts_group)
+            tts_check = QCheckBox("AI 回复时用软萌女声读出来")
+            tts_check.setChecked(self.core.tts_enabled)
+            tts_form.addRow(tts_check)
+            tts_voice_box = QComboBox()
+            for vid, vlabel in TTS_VOICES:
+                tts_voice_box.addItem(vlabel, vid)
+            _tts_vidx = max(0, [v[0] for v in TTS_VOICES].index(
+                self.core.tts_voice) if self.core.tts_voice
+                            in [v[0] for v in TTS_VOICES] else 0)
+            tts_voice_box.setCurrentIndex(_tts_vidx)
+            tts_form.addRow("嗓音", tts_voice_box)
+            tts_rate_spin = QSpinBox()
+            tts_rate_spin.setRange(100, 400)
+            tts_rate_spin.setSuffix(" 字/分")
+            tts_rate_spin.setValue(int(self.core.tts_rate))
+            tts_rate_spin.setToolTip("语速慢一点更软萌，170 左右比较可爱")
+            tts_form.addRow("语速", tts_rate_spin)
+            tts_tip = QLabel("用 macOS 自带的 say 朗读，全程离线、不花 token。"
+                             "正在念的时候再点一下「停止朗读」就能打断。")
+            tts_tip.setWordWrap(True)
+            tts_tip.setStyleSheet("color: palette(mid);")
+            tts_form.addRow(tts_tip)
+            outer.addWidget(tts_group)
+
             visit_group = QGroupBox("串门")
             visit_form = QFormLayout(visit_group)
             allow_check = QCheckBox("允许邻居来串门")
@@ -5702,10 +6338,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 water_start_edit.setEnabled(on)
                 water_end_edit.setEnabled(on)
 
+            def sync_tts(_=None):
+                on = tts_check.isChecked()
+                tts_voice_box.setEnabled(on)
+                tts_rate_spin.setEnabled(on)
+
             night_check.toggled.connect(sync_night)
             water_check.toggled.connect(sync_water)
+            tts_check.toggled.connect(sync_tts)
             sync_night()
             sync_water()
+            sync_tts()
 
             buttons = QDialogButtonBox()
             save_btn = buttons.addButton(
@@ -5733,6 +6376,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "allow_visit": allow_check.isChecked(),
                     "local_base_url": local_url_edit.text().strip(),
                     "local_model": local_model_edit.text().strip(),
+                    "tts_enabled": tts_check.isChecked(),
+                    "tts_voice": tts_voice_box.currentData(),
+                    "tts_rate": int(tts_rate_spin.value()),
                 })
                 # AI Key 单独保存（留空表示沿用旧 Key）
                 if clear_key.isChecked():
@@ -6153,6 +6799,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.hint_safe("月报卡片存好啦：%s" % os.path.basename(path))
             self._reveal_file(path)
 
+        def export_guest_photo(self):
+            """v1.13.0：串门时和客猫合个影。"""
+            ok, msg = self.core.export_guest_photo()
+            if not ok:
+                self.hint_safe(str(msg))
+                return
+            self.hint_safe("合影存好啦：%s" % os.path.basename(msg))
+            self._reveal_file(msg)
+
         def start_game(self, game_type):
             """开一局房间小游戏。"""
             if not self.core.net_room:
@@ -6490,6 +7145,48 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 act_memory_clear.triggered.connect(self.core.clear_memories)
                 m.addAction(act_memory_clear)
 
+            # v1.13.0：团子的内心日记 —— 团子眼里的每一天
+            act_diary = QAction("团子的日记", m)
+            act_diary.triggered.connect(
+                lambda: append_lines(self.core.diary_lines(10)))
+            m.addAction(act_diary)
+
+            if self.core.diary:
+                act_diary_clear = QAction("清空团子的日记", m)
+                act_diary_clear.triggered.connect(self.core.clear_diary)
+                m.addAction(act_diary_clear)
+
+            # v1.13.0：待办提醒 —— 随口设下的提醒可以在这里看到
+            act_remind = QAction("待办提醒", m)
+            act_remind.triggered.connect(
+                lambda: append_lines(self.core.reminder_lines()))
+            m.addAction(act_remind)
+
+            # v1.14.0：语音朗读开关（软萌女声）
+            act_tts = QAction("语音朗读（软萌女声）", m)
+            act_tts.setCheckable(True)
+            act_tts.setChecked(self.core.tts_enabled)
+            act_tts.triggered.connect(
+                lambda checked: self.core.set_tts(enabled=checked))
+            m.addAction(act_tts)
+
+            if (self.core._tts_proc is not None
+                    and self.core._tts_proc.poll() is None):
+                act_tts_stop = QAction("停止朗读", m)
+                act_tts_stop.triggered.connect(self.core.stop_speech)
+                m.addAction(act_tts_stop)
+
+            # v1.13.0：团子的朋友 —— 串门交到的好友（跨设备记忆）
+            act_friends = QAction("团子的朋友", m)
+            act_friends.triggered.connect(
+                lambda: append_lines(self.core.friend_lines(20)))
+            m.addAction(act_friends)
+
+            if self.core.friends:
+                act_friends_clear = QAction("清空团子的朋友", m)
+                act_friends_clear.triggered.connect(self.core.clear_friends)
+                m.addAction(act_friends_clear)
+
             act_mood_report = QAction("本周心情报告", m)
             act_mood_report.triggered.connect(
                 lambda: append_lines(self.core.mood_report_lines()))
@@ -6580,6 +7277,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             sub.addAction(act_allow)
 
             if self.core.guest:
+                # v1.13.0：和客人合个影
+                act_photo = QAction("和客人合影", m)
+                act_photo.triggered.connect(self.export_guest_photo)
+                m.addAction(act_photo)
                 act_send = QAction("送客", m)
                 act_send.triggered.connect(self.core.nm.send_guest_away)
                 m.addAction(act_send)
@@ -7480,6 +8181,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                  False),
                 ("团子的记忆", lambda: append_lines(core.memory_lines(12)),
                  False),
+                ("团子的日记", lambda: append_lines(core.diary_lines(10)),
+                 False),
+                ("待办提醒", lambda: append_lines(core.reminder_lines()),
+                 False),
                 ("小账本", open_ledger, False),
                 ("提示音：" + self._on_off(not core.muted),
                  win.toggle_sound, True),
@@ -7869,6 +8574,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     def _stop_net():
         try:
             core.nm.stop()
+        except Exception:
+            pass
+        # v1.14.0：退出前停掉还在念的语音
+        try:
+            core.stop_speech()
         except Exception:
             pass
 
@@ -8485,11 +9195,12 @@ def selftest():
     以前这里直接用真实 DATA_DIR，导致用户存档里的任意状态
     （比如 overlap_mode）会污染断言，自检结果不可复现。
     """
-    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE, STUDY_FILE, SOCIAL_FILE
+    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE, STUDY_FILE
+    global SOCIAL_FILE, MEMORY_FILE, DIARY_FILE, FRIENDS_FILE
     import shutil
     import tempfile
     _saved = (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE,
-              STUDY_FILE, SOCIAL_FILE)
+              STUDY_FILE, SOCIAL_FILE, MEMORY_FILE, DIARY_FILE, FRIENDS_FILE)
     _tmp = tempfile.mkdtemp(prefix="deskcat_selftest_")
     try:
         DATA_DIR = _tmp
@@ -8498,11 +9209,14 @@ def selftest():
         JOURNAL_FILE = os.path.join(_tmp, "journal.json")
         STUDY_FILE = os.path.join(_tmp, "study.json")
         SOCIAL_FILE = os.path.join(_tmp, "social.json")
+        MEMORY_FILE = os.path.join(_tmp, "memory.json")
+        DIARY_FILE = os.path.join(_tmp, "diary.json")
+        FRIENDS_FILE = os.path.join(_tmp, "friends.json")
         os.environ["DESKCAT_NO_NET"] = "1"
         _selftest_body()
     finally:
         (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE,
-         STUDY_FILE, SOCIAL_FILE) = _saved
+         STUDY_FILE, SOCIAL_FILE, MEMORY_FILE, DIARY_FILE, FRIENDS_FILE) = _saved
         shutil.rmtree(_tmp, ignore_errors=True)
 
 
@@ -9224,6 +9938,52 @@ def _selftest_body():
     except Exception:
         pass
     print("  v1.12.0 checks: 工作流文件 OK")
+
+    # —— v1.13.0：内心日记 / 随口提醒 / 跨设备记忆 / 合影 ——
+    # 随口提醒：纯本地解析（零 token）
+    _now0 = time.time()
+    _r = _parse_remind("20分钟后提醒我喝水")
+    assert _r and abs(_r[0] - (_now0 + 1200)) < 10 and _r[1] == "喝水", _r
+    assert _parse_remind("今天天气不错") is None, "无提醒意图不该触发"
+    assert _parse_remind("提醒我下午三点开会") is not None, "中文数字该能解析"
+    # 内心日记：拼装 + 归档落盘
+    _dlines = _diary_compose_lines("团子", "12月11日",
+                                   {"feeds": 2, "pets": 5}, ["你好呀"])
+    assert any("摸了我 5 次" in _l for _l in _dlines), _dlines
+    core.diary = []
+    core.diary_snapshot = {"day": "", "feeds": 0, "pets": 0, "plays": 0,
+                           "water_cups": 0, "focus_minutes": 0, "checkins": 0}
+    core.stats["feeds"] = 2
+    core.stats["pets"] = 5
+    core.memories = [{"t": time.time() - 3600, "text": "你好呀团子"}]
+    _yd = datetime.date.today() - datetime.timedelta(days=1)
+    core._diary_archive(_yd)
+    assert core.diary and any(
+        "摸了我 5 次" in _l for _l in core.diary[-1].get("lines", [])), core.diary
+    assert any("日记" in _ln for _ln in core.diary_lines(5))
+    # 跨设备记忆：好友档案（两次见面要认得）
+    core.friends = {}
+    _m1 = core._friend_met("deadbeef", "小蓝", (80, 160, 240))
+    assert "新朋友" in _m1, _m1
+    _m2 = core._friend_met("deadbeef", "小蓝", (80, 160, 240))
+    assert ("老朋友" in _m2) or ("又来了" in _m2), _m2
+    assert core.friends.get("deadbeef", {}).get("visits") == 2
+    assert "小蓝" in core.friend_lines(20)[1]
+    # 好友合影：生成 PNG 卡片
+    core.guest = {"name": "小蓝", "color": (80, 160, 240),
+                  "phase": "play", "x": 0}
+    _ok, _photo = core.export_guest_photo()
+    assert _ok and os.path.exists(_photo), _photo
+    print("  v1.13.0 checks: 内心日记 / 随口提醒 / 跨设备记忆 / 合影 OK")
+
+    # —— v1.14.0：语音朗读（只测纯函数 + 开关，不真出声）——
+    assert core._tts_clean("喵～ 你好！>_<") == "喵 你好！", core._tts_clean("喵～ 你好！>_<")
+    assert "mood" not in core._tts_clean("§mood=80§ 抱抱你")
+    core.set_tts(enabled=True, voice="Meijia", rate=170)
+    assert core.tts_enabled and core.tts_voice == "Meijia" and core.tts_rate == 170
+    core.set_tts(enabled=False)
+    assert not core.tts_enabled
+    print("  v1.14.0 checks: 语音朗读（TTS 清理 / 开关）OK")
 
 
 def _write_reset_state():

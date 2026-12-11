@@ -118,6 +118,33 @@ def tag_exists(repo, tag):
     return bool(data)
 
 
+def check_cross_ref(root, tag):
+    """检查 macOS workflow 里的跨仓库引用指向本次要发的标签。
+
+    build-macos.yml 用 `uses: <windows-repo>/.github/workflows/
+    build-windows.yml@vX.Y.Z` 调 Windows 的构建流程。
+    这个 @ref 写错了，跨仓库调用会在运行时才报「找不到 workflow」，
+    而且报错信息很不直观 —— 所以发版前先查一遍。
+    """
+    path = os.path.join(root, ".github", "workflows", "build-macos.yml")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except Exception as e:
+        return False, "读不到 build-macos.yml: %s" % e
+    import re as _re
+    m = _re.search(r"tuanzi-desktop-pet/\.github/workflows/"
+                   r"build-windows\.yml@([A-Za-z0-9._\-/]+)", content)
+    if not m:
+        return False, "build-macos.yml 里找不到跨仓库引用"
+    cur = m.group(1)
+    if cur == tag:
+        return True, ""
+    return False, ("build-macos.yml 里的跨仓库引用是 @%s，本次发的是 %s —— "
+                   "需要改成 @%s（两平台必须发同一个版本的包）"
+                   % (cur, tag, tag))
+
+
 def push_tag(root, tag, message, dry=False):
     """在本地仓库打 tag 并推到远端。
 
@@ -254,6 +281,17 @@ def main():
         if tag_exists(repo, tag):
             print("  ! %s 上已存在标签 %s（会覆盖重推）" % (repo, tag))
 
+    # 8) macOS workflow 里的跨仓库引用
+    #    build-macos.yml 用 `uses: davidchen312/tuanzi-desktop-pet/.github/workflows/
+    #    build-windows.yml@vX.Y.Z` 调 Windows 的构建流程。
+    #    这个 @ref 必须存在，否则跨仓库调用直接解析失败 ——
+    #    而且它必须跟本次发的版本一致（两平台发的得是同一个版本的包）。
+    ref_ok, ref_msg = check_cross_ref(LOCAL_MAC, tag)
+    print("  %s macOS 跨仓库引用 %s" % ("✓" if ref_ok else "✗", tag))
+    if not ref_ok:
+        print("     %s" % ref_msg)
+        ok = False
+
     if not ok:
         print("\n检查没通过，先别发。")
         return 1
@@ -263,8 +301,12 @@ def main():
 
     print("\n=== 打标签并推送 ===")
     msg = "团子桌宠 %s：回声 + 伙伴关系" % ver
-    for name, repo, root in (("macOS", MAC_REPO, LOCAL_MAC),
-                             ("Windows", WIN_REPO, LOCAL_WIN)):
+    # 顺序很重要：**Windows 先推**。
+    # macOS 的 workflow 用 `@vX.Y.Z` 引用 Windows 仓库的 workflow，
+    # 那个标签必须先存在，跨仓库调用才解析得到。
+    # （反过来先推 macOS 的话，第一次跑会挂在「找不到 workflow」上。）
+    for name, repo, root in (("Windows", WIN_REPO, LOCAL_WIN),
+                             ("macOS", MAC_REPO, LOCAL_MAC)):
         good, out = push_tag(root, tag, msg, dry=args.dry_run)
         print("  %s %-8s %s → %s" % ("✓" if good else "✗", name, repo, out))
         if not good:

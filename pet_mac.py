@@ -9168,6 +9168,42 @@ def _selftest_body():
     _bc.feed()
     _bc.pet()
     assert _bc.bond > _b0, "互动应该增加关系值"
+
+    # 5) 关系值要能**活过重启** —— 这是「记住主人对它们的互动」的核心。
+    #    只测「内存里会涨」是不够的：万一 save_state 没把 bond 写进去，
+    #    或者 _load_state 没读回来，关系就永远停在 0。
+    _bfile = os.path.join(DATA_DIR, "_selftest_bond_persist.json")
+    try:
+        os.remove(_bfile)
+    except Exception:
+        pass
+    _bp = PetCore(quiet=True, persist=True, state_file=_bfile,
+                  companion=True)
+    _bp.feed()
+    _bp.pet()
+    _bond_after = _bp.bond
+    assert _bond_after > 0, "互动后关系值该大于 0"
+
+    # 模拟重启：新建一个 core 读同一个存档
+    _bp2 = PetCore(quiet=True, persist=True, state_file=_bfile,
+                   companion=True)
+    assert _bp2.bond == _bond_after, (
+        "重启后关系值应该还在：存的是 %s，读回来是 %s"
+        % (_bond_after, _bp2.bond))
+
+    # 存档文件里也得真的写着 bond
+    try:
+        with open(_bfile, "r", encoding="utf-8") as _f:
+            _bsaved = json.load(_f)
+        assert int(_bsaved.get("bond", 0)) == _bond_after, \
+            "存档里该有 bond 字段，实际是 %r" % _bsaved.get("bond")
+    except Exception as _e:
+        raise AssertionError("读存档失败: %s" % _e)
+
+    try:
+        os.remove(_bfile)
+    except Exception:
+        pass
     print("  v1.12.0 checks: 伙伴关系 OK")
 
     # —— v1.12.0：工作流文件自查 ——

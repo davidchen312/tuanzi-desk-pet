@@ -118,6 +118,27 @@ def tag_exists(repo, tag):
     return bool(data)
 
 
+def remote_tag_sha(repo, tag):
+    """远端标签指向的 commit（取不到返回 None）。
+
+    annotated tag 的 refs/tags/<tag> 指向的是 tag 对象，
+    要再解一次才能拿到 commit。
+    """
+    data = gh_json(["repos/%s/git/refs/tags/%s" % (repo, tag)])
+    if not data:
+        return None
+    sha = (data.get("object") or {}).get("sha")
+    otype = (data.get("object") or {}).get("type")
+    if not sha:
+        return None
+    if otype == "tag":
+        inner = gh_json(["repos/%s/git/tags/%s" % (repo, sha)])
+        if inner and inner.get("object"):
+            return inner["object"].get("sha")
+        return None
+    return sha
+
+
 def check_cross_ref(root, tag):
     """检查 macOS workflow 里的跨仓库引用指向本次要发的标签。
 
@@ -171,6 +192,25 @@ def push_tag(root, tag, message, dry=False):
     return False, "推送失败（网络？）: %s" % err.strip()[:160]
 
 
+def rerun_workflow(repo, workflow, tag):
+    """用 workflow_dispatch 重新触发一次构建。
+
+    为什么不用 `gh run rerun`：
+    那个命令重跑的是**原来那个 run 用的 workflow 文件版本** ——
+    改了 workflow 也不生效（这次实战踩过：改了发布条件，
+    rerun-failed-jobs 跑的还是旧定义，条件照样不对）。
+
+    workflow_dispatch --ref <tag> 用的是 **tag 指向的提交**上的 workflow 文件，
+    改过就能生效。而且 dispatch 时 github.ref = refs/tags/<tag>，
+    publish job 的 startsWith(github.ref, 'refs/tags/v') 条件照样满足。
+    """
+    rc, out, err = run(["gh", "workflow", "run", workflow,
+                        "--repo", repo, "--ref", tag], check=False)
+    if rc != 0:
+        return False, (err or out).strip()[:160]
+    return True, "已用 workflow_dispatch 触发 %s@%s" % (workflow, tag)
+
+
 def watch(runs):
     """盯两个仓库的构建。runs = [(repo, run_id), ...]"""
     print("\n=== 盯着构建 ===")
@@ -213,7 +253,33 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="演练")
     ap.add_argument("--watch", action="store_true", help="推完后盯构建")
     ap.add_argument("--version", default="", help="指定版本号（默认读 version.json）")
+    ap.add_argument("--retry", action="store_true",
+                    help="CI 失败后重新触发（不推标签，只 workflow_dispatch）")
     args = ap.parse_args()
+
+    # --retry：只重新触发构建，不走发版流程。
+    # 用途：CI 失败了要重跑 —— 但**不能**用 gh run rerun，
+    # 那个重跑的是旧 workflow 定义（改过 workflow 就不生效）。
+    # 用 workflow_dispatch --ref <tag>，取的是 tag 上那份 workflow。
+    if args.retry:
+        ver = args.version or local_version(LOCAL_MAC)
+        tag = "v%s" % ver
+        print("=== 重新触发构建 ===")
+        print("  标签: %s" % tag)
+        for name, repo, wf in (("macOS", MAC_REPO, "build-macos.yml"),
+                               ("Windows", WIN_REPO, "build-windows.yml")):
+            good, out = rerun_workflow(repo, wf, tag)
+            print("  %s %-8s %s" % ("✓" if good else "✗", name, out))
+        if args.watch:
+            time.sleep(20)
+            runs = []
+            for repo in (MAC_REPO, WIN_REPO):
+                rid = latest_run(repo, tag)
+                if rid:
+                    runs.append((repo, rid))
+            if runs:
+                watch(runs)
+        return 0
 
     print("=== 发版前检查 ===")
     ok = True
@@ -277,9 +343,23 @@ def main():
 
     # 7) 标签是否已存在
     tag = "v%s" % ver
+    # 同内容标签 GitHub 不会触发新 run —— 这种情况得改用 workflow_dispatch。
+    # 记下来，等推完标签再补一次 dispatch。
+    need_dispatch = []
     for repo in (MAC_REPO, WIN_REPO):
         if tag_exists(repo, tag):
             print("  ! %s 上已存在标签 %s（会覆盖重推）" % (repo, tag))
+            local_sha = None
+            rc, out, _ = run(["git", "rev-parse", "HEAD"],
+                             cwd=(LOCAL_MAC if repo == MAC_REPO else LOCAL_WIN),
+                             check=False)
+            if rc == 0:
+                local_sha = out.strip()
+            remote_sha = remote_tag_sha(repo, tag)
+            if remote_sha and local_sha and remote_sha == local_sha:
+                print("     指向的提交跟本地一样 —— 重推**不会**触发新 run，"
+                      "改用 workflow_dispatch 补一次")
+                need_dispatch.append(repo)
 
     # 8) macOS workflow 里的跨仓库引用
     #    build-macos.yml 用 `uses: davidchen312/tuanzi-desktop-pet/.github/workflows/
@@ -315,6 +395,15 @@ def main():
     if args.dry_run:
         print("\n（演练结束，没真的推送）")
         return 0
+
+    # 同内容标签不会触发新 run —— 这种仓库补一次 workflow_dispatch
+    if need_dispatch:
+        print("\n=== 补触发（标签内容没变，push 不会触发新 run）===")
+        for repo in need_dispatch:
+            wf = ("build-windows.yml" if repo == WIN_REPO
+                  else "build-macos.yml")
+            good, out = rerun_workflow(repo, wf, tag)
+            print("  %s %-32s %s" % ("✓" if good else "✗", repo, out))
 
     print("\n标签 %s 已推到两个仓库。" % tag)
     print("macOS 仓库的 Release 会同时包含 mac 和 win 两平台的包；")

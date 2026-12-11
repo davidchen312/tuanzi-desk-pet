@@ -206,11 +206,14 @@ jobs:
           name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false
+          # 用 artifacts/* 一次匹配全部，不要逐个扩展名列 ——
+          # 少列一种类型（比如 .cer），
+          # fail_on_unmatched_files 就会因为「这个 pattern 没匹配到」
+          # 把整个 job 判失败，产物一个都传不上去。
+          # 实测就是卡在这里：Windows 那边没把证书放进 artifact，
+          # 而这里写着 artifacts/*.cer → 匹配不到 → 整体失败。
           files: |
-            artifacts/*.msix
-            artifacts/*.msi
-            artifacts/*.zip
-            artifacts/*.cer
+            artifacts/*
           fail_on_unmatched_files: true
 
   publish-arm64:

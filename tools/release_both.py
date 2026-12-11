@@ -211,6 +211,23 @@ def rerun_workflow(repo, workflow, tag):
     return True, "已用 workflow_dispatch 触发 %s@%s" % (workflow, tag)
 
 
+def failed_jobs(repo, run_id):
+    """这个 run 里失败/取消的 job 名。
+
+    run 级别的结论只说「failure」，真正的原因藏在 job 里 ——
+    比如 macOS arm64 的 runner 排队超时会 cancelled，
+    而实际资产是好的（代码没变的话）。
+    """
+    data = gh_json(["repos/%s/actions/runs/%s/jobs" % (repo, run_id)])
+    if not data:
+        return []
+    out = []
+    for j in data.get("jobs", []):
+        if j.get("conclusion") in ("failure", "cancelled", "timed_out"):
+            out.append((j.get("name", "?"), j.get("conclusion")))
+    return out
+
+
 def watch(runs):
     """盯两个仓库的构建。runs = [(repo, run_id), ...]"""
     print("\n=== 盯着构建 ===")
@@ -229,6 +246,9 @@ def watch(runs):
             if status == "completed":
                 done[repo] = concl
                 print("  %-32s %s" % (repo, concl))
+                if concl and concl != "success":
+                    for jn, jc in failed_jobs(repo, rid):
+                        print("      ✗ %s (%s)" % (jn, jc))
             else:
                 all_done = False
                 print("  %-32s %s…" % (repo, status))

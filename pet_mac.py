@@ -195,7 +195,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -1987,6 +1987,9 @@ class PetCore:
         # —— v1.10.0 房间小游戏 ——
         self.game = None                  # pet_extra.RoomGame
         self.game_pending = []            # 来自网络层的游戏消息
+        # v1.15.0：由 UI 注入的「在场伙伴」提供者，开局时并入 AI 玩家。
+        # （core 不直接依赖 PartnerManager，避免耦合；自检时留空即可。）
+        self.companion_provider = None
 
         self.hop = 0.0
         self.hop_vel = 0.0
@@ -3933,13 +3936,26 @@ class PetCore:
             pass
         return "local-%d" % os.getpid()
 
+    def _game_companions(self) -> list:
+        """v1.15.0：取在场的伙伴，作为本地 AI 玩家。
+
+        伙伴由 UI 层的 PartnerManager 管理，这里只通过一个回调取数据，
+        core 本身不依赖 UI —— 自检时不注入回调就返回空列表。
+        """
+        try:
+            if callable(self.companion_provider):
+                return list(self.companion_provider() or [])
+        except Exception:
+            pass
+        return []
+
     def start_game(self, game_type: str) -> bool:
         """开始一局房间小游戏（赛跑 / 接鱼干）。"""
         if game_type not in pet_extra.GAME_TYPES:
             return False
         self.game = pet_extra.RoomGame(
             game_type, self._game_self_id(), self.name, self.pet_color)
-        self.game.start(time.time())
+        self.game.start(time.time(), companions=self._game_companions())
         # 房间里有其他人就一并拉进来
         for p in (self.net_peers or []):
             pid = str(p.get("mqtt_id") or p.get("ip") or "")
@@ -4004,7 +4020,8 @@ class PetCore:
                         self.game = pet_extra.RoomGame(
                             gt or "race", self._game_self_id(),
                             self.name, self.pet_color)
-                        self.game.start(time.time())
+                        self.game.start(time.time(),
+                                        companions=self._game_companions())
                     self.game.apply_remote(m)
                 elif m.get("t") == "game_state":
                     if self.game:
@@ -7610,6 +7627,24 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 pass
             return out
 
+        # ---------- v1.15.0：作为游戏 AI 玩家 ----------
+        def game_companions(self) -> list:
+            """在场伙伴 → [{id, name, color}]，供房间小游戏开局拉人。
+
+            颜色用伙伴自己的 pet_color，画面上就能一眼分出谁是谁。
+            用 skin 当稳定 id（同一只伙伴每局 id 一致）。
+            """
+            out = []
+            for skin, pcore in self.cores.items():
+                try:
+                    color = tuple(pcore.pet_color)
+                except Exception:
+                    color = (255, 150, 90)
+                out.append({"id": skin,
+                            "name": getattr(pcore, "name", "") or skin,
+                            "color": color})
+            return out
+
         # ---------- 召唤 ----------
         def summon(self, skins: list) -> int:
             """召唤一批伙伴，返回实际新增的数量。"""
@@ -8588,6 +8623,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     # ---------- v1.11.0：伙伴管理器 ----------
     partners = PartnerManager(win)
+    # v1.15.0：把「在场伙伴名单」注入 core，开局时作为 AI 玩家一起玩
+    core.companion_provider = partners.game_companions
 
     def on_quit():
         # 隐藏期间计时器停着，退出前把这笔“离开时间”补上
@@ -9675,6 +9712,33 @@ def _selftest_body():
     assert abs(core.game.players[core.game.self_id]["x"] - 0.4) < 0.01
     core.stop_game()
 
+    # v1.15.0：伙伴作为本地 AI 玩家一起玩
+    core.companion_provider = lambda: [
+        {"id": "薄荷", "name": "小荷", "color": (120, 200, 160)},
+        {"id": "橘猫", "name": "小橘", "color": (230, 150, 90)},
+    ]
+    core.start_game("race")
+    assert len(core.game.players) == 3, "自己 + 2 只伙伴"
+    ai_pid = "pet-薄荷"
+    assert ai_pid in core.game._ai_ids
+    t1 = time.time()
+    for i in range(40):
+        core._update_game(0.05, t1 + i * 0.05)
+    assert core.game.players[ai_pid]["dist"] > 0, "AI 伙伴应自动往前跑"
+    # AI 伙伴不进网络快照，避免和另一端的 AI 撞车
+    snap_ids = [p["id"] for p in core.game.state()["players"]]
+    assert ai_pid not in snap_ids, "AI 伙伴不该上网"
+    core.stop_game()
+    core.start_game("catch")
+    core.game.fishes = [{"id": 1, "x": 0.9, "y": 0.2, "vy": 0.2, "alive": True}]
+    core.game._next_fish = 1e9      # 只留这一条鱼，别让新鱼干扰
+    t2 = time.time()
+    for i in range(6):
+        core._update_game(0.05, t2 + i * 0.05)
+    assert core.game.players[ai_pid]["x"] > 0.5, "AI 伙伴应追着鱼跑"
+    core.stop_game()
+    core.companion_provider = None
+
     print("selftest OK ->",
           f1.size, "16 frames saved to", out)
     print("  core checks: focus / checkin / snack / water / rename OK")
@@ -9984,6 +10048,7 @@ def _selftest_body():
     core.set_tts(enabled=False)
     assert not core.tts_enabled
     print("  v1.14.0 checks: 语音朗读（TTS 清理 / 开关）OK")
+    print("  v1.15.0 checks: 伙伴一起玩房间小游戏（AI 玩家 / 不上网）OK")
 
 
 def _write_reset_state():

@@ -68,7 +68,7 @@ jobs:
     # 两个仓库都是公开的，所以跨仓库 workflow_call 不需要额外 token。
     #
     # @ref 必须钉到同一个 tag —— 两平台发的必须是同一个版本的包。
-    uses: davidchen312/tuanzi-desktop-pet/.github/workflows/build-windows.yml@v1.12.1
+    uses: davidchen312/tuanzi-desktop-pet/.github/workflows/build-windows.yml@v1.14.0
     with:
       # 由本仓库统一发布 Release，这里只构建 + 传产物
       publish_release: false

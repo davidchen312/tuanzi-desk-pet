@@ -195,7 +195,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.15.0"
+APP_VERSION = "1.15.1"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -6826,9 +6826,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._reveal_file(msg)
 
         def start_game(self, game_type):
-            """开一局房间小游戏。"""
-            if not self.core.net_room:
-                self.core.hint("先在「串门」里加入暗号房间才能联机玩～")
+            """开一局房间小游戏。v1.15.1：有伙伴在场就能玩，不必先加暗号房间。"""
+            if not self.core.net_room and not self.core._game_companions():
+                self.core.hint("先召唤几只伙伴，或在「串门」里加入暗号房间～")
                 return
             if not self.core.start_game(game_type):
                 self.core.hint("游戏启动失败")
@@ -7430,8 +7430,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_gstop = QAction("结束游戏", game_menu)
             act_gstop.triggered.connect(self.stop_game)
             game_menu.addAction(act_gstop)
-            if not self.core.net_room:
-                game_hint = QAction("（先加入暗号房间才能联机）", game_menu)
+            if not self.core.net_room and not self.core._game_companions():
+                game_hint = QAction("（召唤伙伴后即可玩，联机需加暗号房间）", game_menu)
                 game_hint.setEnabled(False)
                 game_menu.addAction(game_hint)
 
@@ -9737,6 +9737,19 @@ def _selftest_body():
         core._update_game(0.05, t2 + i * 0.05)
     assert core.game.players[ai_pid]["x"] > 0.5, "AI 伙伴应追着鱼跑"
     core.stop_game()
+
+    # v1.15.1：赛跑色块分道显示（伙伴不能被叠在第一道盖住）
+    core.start_game("race")
+    t3 = time.time()
+    for i in range(40):
+        core._update_game(0.05, t3 + i * 0.05)
+    f_lanes = pet_extra.draw_game_scene(core.game, 560, 320,
+                                        self_id="__nobody__").convert("RGB")
+    green_xs = [x for y in range(220, 260) for x in range(560)
+                if all(abs(f_lanes.getpixel((x, y))[i] - (120, 200, 160)[i]) < 12
+                       for i in range(3))]
+    assert green_xs and min(green_xs) > 180, "伙伴色块应分道显示、不被盖住"
+    core.stop_game()
     core.companion_provider = None
 
     print("selftest OK ->",
@@ -10049,6 +10062,7 @@ def _selftest_body():
     assert not core.tts_enabled
     print("  v1.14.0 checks: 语音朗读（TTS 清理 / 开关）OK")
     print("  v1.15.0 checks: 伙伴一起玩房间小游戏（AI 玩家 / 不上网）OK")
+    print("  v1.15.1 checks: 伙伴色块分道显示 / 无需暗号房间即可开局 OK")
 
 
 def _write_reset_state():

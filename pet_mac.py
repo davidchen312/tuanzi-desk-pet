@@ -195,7 +195,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.15.1"
+APP_VERSION = "1.15.2"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -3954,7 +3954,8 @@ class PetCore:
         if game_type not in pet_extra.GAME_TYPES:
             return False
         self.game = pet_extra.RoomGame(
-            game_type, self._game_self_id(), self.name, self.pet_color)
+            game_type, self._game_self_id(), self.name,
+            pet_extra.skin_color(self.skin, SKINS, self.pet_color))
         self.game.start(time.time(), companions=self._game_companions())
         # 房间里有其他人就一并拉进来
         for p in (self.net_peers or []):
@@ -4019,7 +4020,8 @@ class PetCore:
                     if not self.game:
                         self.game = pet_extra.RoomGame(
                             gt or "race", self._game_self_id(),
-                            self.name, self.pet_color)
+                            self.name,
+                            pet_extra.skin_color(self.skin, SKINS, self.pet_color))
                         self.game.start(time.time(),
                                         companions=self._game_companions())
                     self.game.apply_remote(m)
@@ -7637,9 +7639,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             out = []
             for skin, pcore in self.cores.items():
                 try:
-                    color = tuple(pcore.pet_color)
+                    # v1.15.2：用皮肤真实色，不再用共用的默认 pet_color。
+                    # 否则不管换什么皮肤，伙伴在游戏里全是橙色小球。
+                    fallback = tuple(pcore.pet_color)
                 except Exception:
-                    color = (255, 150, 90)
+                    fallback = (255, 150, 90)
+                color = pet_extra.skin_color(skin, SKINS, fallback)
                 out.append({"id": skin,
                             "name": getattr(pcore, "name", "") or skin,
                             "color": color})
@@ -9752,6 +9757,14 @@ def _selftest_body():
     core.stop_game()
     core.companion_provider = None
 
+    # v1.15.2：皮肤真实色 —— 不同皮肤伙伴游戏里不同色，不再是默认橙球
+    c_mint = pet_extra.skin_color("薄荷", SKINS, (255, 150, 90))
+    c_cherry = pet_extra.skin_color("樱桃红", SKINS, (255, 150, 90))
+    c_blue = pet_extra.skin_color("蓝猫", SKINS, (255, 150, 90))
+    assert len({c_mint, c_cherry, c_blue}) == 3, "不同皮肤游戏色应不同"
+    assert (255, 150, 90) not in (c_mint, c_cherry, c_blue),         "伙伴不该再用默认橙色"
+    assert pet_extra.skin_color("自制皮", SKINS, (20, 30, 40)) == (20, 30, 40)
+
     print("selftest OK ->",
           f1.size, "16 frames saved to", out)
     print("  core checks: focus / checkin / snack / water / rename OK")
@@ -10063,6 +10076,7 @@ def _selftest_body():
     print("  v1.14.0 checks: 语音朗读（TTS 清理 / 开关）OK")
     print("  v1.15.0 checks: 伙伴一起玩房间小游戏（AI 玩家 / 不上网）OK")
     print("  v1.15.1 checks: 伙伴色块分道显示 / 无需暗号房间即可开局 OK")
+    print("  v1.15.2 checks: 伙伴/自己按皮肤显示真实色（不再全橙）OK")
 
 
 def _write_reset_state():

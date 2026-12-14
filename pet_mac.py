@@ -195,7 +195,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.15.2"
+APP_VERSION = "1.16.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -710,6 +710,72 @@ def _ai_save_config(cfg: dict):
         pass
 
 
+# —— v1.16.0 多厂商 AI（OpenAI 兼容接口）——
+# 各家都提供 OpenAI Chat Completions 兼容端点，ai_chat() 不用改，
+# 只要换 base_url + model 即可。这里集中登记预设，UI 下拉选择后写入配置。
+AI_PROVIDERS = {
+    "deepseek": {
+        "label": "DeepSeek",
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-chat",
+        "apply": "platform.deepseek.com",
+        "test": lambda k: k.startswith("sk-") and len(k) >= 16,
+    },
+    "openai": {
+        "label": "OpenAI",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini",
+        "apply": "platform.openai.com/api-keys",
+        "test": lambda k: k.startswith("sk-") and len(k) >= 16,
+    },
+    "qwen": {
+        "label": "通义千问（阿里云百炼）",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "model": "qwen-plus",
+        "apply": "bailian.console.aliyun.com",
+        "test": lambda k: k.startswith("sk-") and len(k) >= 16,
+    },
+    "glm": {
+        "label": "智谱 GLM",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "model": "glm-4.7-flash",
+        "apply": "open.bigmodel.cn/usercenter/apikeys",
+        # 智谱 Key 形如 xxxxxxxx.xxxxxxxx（含一个点），不是 sk- 开头
+        "test": lambda k: len(k) >= 16 and "." in k,
+    },
+    "kimi": {
+        "label": "Kimi（月之暗面）",
+        "base_url": "https://api.moonshot.cn/v1",
+        "model": "moonshot-v1-8k",
+        "apply": "platform.moonshot.cn/console/api-keys",
+        "test": lambda k: k.startswith("sk-") and len(k) >= 16,
+    },
+}
+AI_PROVIDER_DEFAULT = "deepseek"
+
+
+def _ai_provider_apply(provider, key, base_url="", model=""):
+    """根据厂商预设生成要落盘的配置片段（base_url/model 可自定义覆盖）。"""
+    p = AI_PROVIDERS.get(provider, AI_PROVIDERS[AI_PROVIDER_DEFAULT])
+    return {
+        "provider": provider if provider in AI_PROVIDERS else AI_PROVIDER_DEFAULT,
+        "api_key": key,
+        "base_url": (base_url or "").strip() or p["base_url"],
+        "model": (model or "").strip() or p["model"],
+    }
+
+
+def _ai_key_valid(key, provider):
+    """按厂商规则校验 Key；未知厂商退回宽松校验（长度>=16）。"""
+    key = str(key or "").strip().strip('"').strip("'").strip()
+    if len(key) < 16:
+        return False
+    p = AI_PROVIDERS.get(provider)
+    if p and not p["test"](key):
+        return False
+    return True
+
+
 # v1.9.3 重叠模式：可选两个聊天模式一起生效（气泡变紫色）
 _OVERLAP_ORDER = ["", "search", "study", "social", "counsel"]
 _OVERLAP_LABEL = {"search": "联网搜索", "study": "学习",
@@ -834,7 +900,7 @@ def ai_chat(api_key, messages, model="deepseek-chat",
             if e.code == 401:
                 return False, "401:" + ("Key 无效或已过期" if not msg else msg)
             if e.code == 402:
-                return False, "402:余额不足，去 platform.deepseek.com 充值吧"
+                return False, "402:余额不足，去服务商后台充值吧（Key 对应的平台）"
             if e.code == 429:
                 return False, "429:请求太频繁或额度用完了，稍等再试"
             return False, "%d:%s" % (e.code, (msg or "服务器开小差了")[:100])
@@ -1795,6 +1861,9 @@ class PetCore:
         if self.overlap_mode == self.ai_mode:
             self.overlap_mode = ""
         ai_cfg = _ai_load_config()
+        self.ai_provider = str(ai_cfg.get("provider", "") or AI_PROVIDER_DEFAULT)
+        if self.ai_provider not in AI_PROVIDERS:
+            self.ai_provider = AI_PROVIDER_DEFAULT
         self.ai_key = str(ai_cfg.get("api_key", "") or "").strip()
         self.ai_model = str(ai_cfg.get("model", "") or CFG["ai_model"])
         self.ai_base_url = str(ai_cfg.get("base_url", "") or CFG["ai_base_url"])
@@ -2801,9 +2870,11 @@ class PetCore:
             else:
                 lines = ["团子：喵～ 来找我玩啦，想聊什么？"]
         else:
+            _p = AI_PROVIDERS.get(getattr(self, "ai_provider", ""),
+                                  AI_PROVIDERS[AI_PROVIDER_DEFAULT])
             lines = ["团子：喵……我还没有 API Key，说话没力气。",
-                     "把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！",
-                     "也可以右键 →「设置」里填写。"]
+                     "把 %s 申请的 Key 粘贴到下面发送，我就记住啦！" % _p["apply"],
+                     "也可以右键 →「设置」里选服务商、填 Key。"]
         if self._overlap_active():
             lines = lines + ["（重叠模式：同时开启了「%s」，"
                              "两个模式会一起生效，气泡变紫啦）"
@@ -2981,19 +3052,22 @@ class PetCore:
             out.append("[%s] %s" % (when, r["content"]))
         return out
 
-    def _set_api_key(self, raw) -> bool:
+    def _set_api_key(self, raw, provider=None, base_url="", model="") -> bool:
         key = str(raw or "").strip().strip('"').strip("'").strip()
-        if not (key.startswith("sk-") and len(key) >= 16):
+        provider = provider or getattr(self, "ai_provider", AI_PROVIDER_DEFAULT)
+        if not _ai_key_valid(key, provider):
+            p = AI_PROVIDERS.get(provider, AI_PROVIDERS[AI_PROVIDER_DEFAULT])
             self._chat_log(
-                "团子：这看起来不像 Key 呀……DeepSeek 的 Key 以 sk- 开头，"
-                "复制完整再发一次？")
+                "团子：这看起来不像 %s 的 Key 呀……去 %s 申请，复制完整再发一次？"
+                % (p["label"], p["apply"]))
             return False
         cfg = _ai_load_config()
-        cfg["api_key"] = key
-        cfg["model"] = CFG["ai_model"]
-        cfg["base_url"] = CFG["ai_base_url"]
+        cfg.update(_ai_provider_apply(provider, key, base_url, model))
         _ai_save_config(cfg)
+        self.ai_provider = cfg["provider"]
         self.ai_key = key
+        self.ai_model = cfg["model"]
+        self.ai_base_url = cfg["base_url"]
         self.chat_key_mode = False
         self._chat_log("团子：Key 收到啦！喵～ 现在可以跟我聊天啦，快试试！")
         self._chat_bubble("Key 收到啦！")
@@ -3394,14 +3468,19 @@ class PetCore:
                     max_tokens=max_tokens,
                     timeout=CFG["ai_timeout"])
             else:
+                # v1.16.0：联网搜索是 DeepSeek 专有工具（deepseek_web_search +
+                # deepseek-flash 模型）。换到别的厂商后没有这套工具，
+                # 降级为该厂商自己的模型的普通对话，避免带上专有参数被拒。
+                _ds_search = searching and getattr(self, "ai_provider", "") == "deepseek"
                 ok, reply = ai_chat(self.ai_key, messages,
-                                    model=(CFG["ai_search_model"] if searching
+                                    model=(CFG["ai_search_model"] if _ds_search
                                            else self.ai_model),
                                     base_url=self.ai_base_url,
                                     temperature=CFG["ai_temperature"],
-                                    max_tokens=max_tokens,
+                                    max_tokens=(CFG["ai_search_max_tokens"]
+                                                if _ds_search else max_tokens),
                                     timeout=CFG["ai_timeout"],
-                                    web_search=searching)
+                                    web_search=_ds_search)
         except Exception as e:
             ok, reply, actions = False, "错误:" + str(e)[:120], []
         self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
@@ -4358,6 +4437,18 @@ class PetCore:
         if overlap_mode != self.overlap_mode:
             self.overlap_mode = overlap_mode
             self.state["overlap_mode"] = overlap_mode
+            changed = True
+        provider = str(values.get("provider", self.ai_provider) or self.ai_provider)
+        if provider in AI_PROVIDERS and provider != self.ai_provider:
+            cfg = _ai_load_config()
+            cfg["provider"] = provider
+            p = AI_PROVIDERS[provider]
+            cfg["model"] = p["model"]
+            cfg["base_url"] = p["base_url"]
+            _ai_save_config(cfg)
+            self.ai_provider = provider
+            self.ai_model = p["model"]
+            self.ai_base_url = p["base_url"]
             changed = True
         local_url = str(values.get("local_base_url", "") or "").strip()
         if local_url and local_url != self.local_base_url:
@@ -5756,7 +5847,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             "连续陪伴 %d 天（最长 %d 天）· 连续签到 %d 天\n\n"
             "当前心情：%s · 皮肤：%s · 饱食度：%d / 100\n"
             "AI 模式：%s · 串门：%s%s\n\n"
-            "「和团子聊天」接的是 DeepSeek API\n"
+            "「和团子聊天」接 OpenAI 兼容 API（DeepSeek/OpenAI/通义/智谱/Kimi，设置里选）\n"
             "「心理辅导模式」可让我当你的情绪陪伴者\n"
             "「学习模式」讲概念 / 出题 / 做计划\n"
             "「社交模式」陪你和同学/人相处、看懂人性\n"
@@ -6258,12 +6349,29 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             ai_group = QGroupBox("AI 聊天")
             ai_form = QFormLayout(ai_group)
+            provider_box = QComboBox()
+            for _pid, _p in AI_PROVIDERS.items():
+                provider_box.addItem(_p["label"], _pid)
+            provider_box.setCurrentIndex(max(0, list(AI_PROVIDERS.keys()).index(
+                self.core.ai_provider) if self.core.ai_provider in AI_PROVIDERS else 0))
+            ai_form.addRow("AI 服务商", provider_box)
+            apply_hint = QLabel("")
+            apply_hint.setWordWrap(True)
+            apply_hint.setStyleSheet("color: palette(mid);")
+            ai_form.addRow(apply_hint)
+            def _refresh_apply_hint():
+                _p = AI_PROVIDERS.get(provider_box.currentData(),
+                                      AI_PROVIDERS[AI_PROVIDER_DEFAULT])
+                apply_hint.setText("去 %s 申请 Key；模型默认 %s，可在下面改。"
+                                   % (_p["apply"], _p["model"]))
+            provider_box.currentIndexChanged.connect(_refresh_apply_hint)
+            _refresh_apply_hint()  # 初始填充提示文本
             key_edit = QLineEdit()
             key_edit.setEchoMode(QLineEdit.EchoMode.Password)
             key_edit.setPlaceholderText(
                 "已保存，留空表示不改" if self.core.ai_key
-                else "sk-...（在 platform.deepseek.com 申请）")
-            ai_form.addRow("DeepSeek Key", key_edit)
+                else "粘贴服务商的 API Key")
+            ai_form.addRow("API Key", key_edit)
             clear_key = QCheckBox("清除已保存的 AI Key")
             clear_key.setEnabled(bool(self.core.ai_key))
             ai_form.addRow(clear_key)
@@ -6286,6 +6394,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 0, {"search": 1, "study": 2, "social": 3,
                     "counsel": 4}.get(self.core.overlap_mode, 0)))
             ai_form.addRow("重叠模式（v1.9.3，气泡变紫）", overlap_box)
+            model_edit = QLineEdit()
+            model_edit.setPlaceholderText(
+                "留空用所选服务商默认（当前：%s）" % self.core.ai_model)
+            ai_form.addRow("模型名（可选）", model_edit)
+            base_url_edit = QLineEdit()
+            base_url_edit.setPlaceholderText(
+                "留空用所选服务商默认（当前：%s）" % self.core.ai_base_url)
+            ai_form.addRow("接口地址（可选）", base_url_edit)
             local_url_edit = QLineEdit(self.core.local_base_url)
             local_url_edit.setPlaceholderText("http://127.0.0.1:11434/v1")
             ai_form.addRow("本地模型地址", local_url_edit)
@@ -6392,6 +6508,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "eco_mode": eco_check.isChecked(),
                     "ai_mode": mode_box.currentData(),
                     "overlap_mode": overlap_box.currentData(),
+                    "provider": provider_box.currentData(),
                     "allow_visit": allow_check.isChecked(),
                     "local_base_url": local_url_edit.text().strip(),
                     "local_model": local_model_edit.text().strip(),
@@ -6404,8 +6521,30 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     self.core.forget_key()
                 else:
                     key = key_edit.text().strip()
+                    _prov = provider_box.currentData()
+                    _model = model_edit.text().strip()
+                    _base = base_url_edit.text().strip()
                     if key:
-                        self.core._set_api_key(key)
+                        # 输入框未改动（等于当前值）时传空串，让厂商预设填默认值
+                        _model = ("" if _model == self.core.ai_model else _model)
+                        _base = ("" if _base == self.core.ai_base_url else _base)
+                        self.core._set_api_key(key, provider=_prov,
+                                               base_url=_base, model=_model)
+                    else:
+                        # 没换 Key，但可能换了服务商 / 模型 / 地址：只更新这些字段。
+                        # 输入框是按「当前 core 值」初始化的：值没变说明用户没动，
+                        # 此时若换了服务商就用新厂商默认；变了才当作自定义覆盖。
+                        _model = ("" if _model == self.core.ai_model else _model)
+                        _base = ("" if _base == self.core.ai_base_url else _base)
+                        cfg = _ai_load_config()
+                        cfg.update(_ai_provider_apply(_prov, self.core.ai_key,
+                                                      _base, _model))
+                        _ai_save_config(cfg)
+                        self.core.ai_provider = cfg["provider"]
+                        self.core.ai_model = cfg["model"]
+                        self.core.ai_base_url = cfg["base_url"]
+                        self.core.hint("AI 服务商已切换为 %s"
+                                       % AI_PROVIDERS[cfg["provider"]]["label"])
                 # 暗号房间：变了才重连，留空则退出
                 room = "".join(
                     ch for ch in room_edit.text().strip().upper()
@@ -9427,6 +9566,28 @@ def _selftest_body():
     assert core.local_model
     core.set_ai_mode("chat")
     assert core.ai_mode == "chat"
+
+    # ---- v1.16.0 多厂商 AI 预设 ----
+    assert set(AI_PROVIDERS) == {"deepseek", "openai", "qwen", "glm", "kimi"}, "应登记 5 家厂商"
+    assert AI_PROVIDERS["openai"]["base_url"] == "https://api.openai.com/v1"
+    assert AI_PROVIDERS["qwen"]["model"] == "qwen-plus"
+    assert AI_PROVIDERS["glm"]["base_url"].endswith("/api/paas/v4")
+    assert AI_PROVIDERS["kimi"]["base_url"] == "https://api.moonshot.cn/v1"
+    # key 校验：sk- 格式通用、智谱点号格式、乱 key 拒绝
+    assert _ai_key_valid("sk-" + "a" * 32, "openai")
+    assert _ai_key_valid("sk-" + "a" * 32, "deepseek")
+    assert _ai_key_valid("abcdefgh.ijklmnopqrst", "glm"), "智谱 key 是 id.secret 格式"
+    assert not _ai_key_valid("short", "openai"), "太短的 key 应拒绝"
+    assert not _ai_key_valid("sk-" + "a" * 32, "glm"), "sk- key 不该通过智谱校验"
+    # 预设应用：默认地址/模型 + 自定义覆盖
+    _ap = _ai_provider_apply("openai", "sk-" + "a" * 32)
+    assert _ap["base_url"] == "https://api.openai.com/v1" and _ap["model"] == "gpt-4o-mini"
+    assert _ap["provider"] == "openai"
+    _ac = _ai_provider_apply("qwen", "sk-" + "b" * 32, "http://my/v1", "my-model")
+    assert _ac["base_url"] == "http://my/v1" and _ac["model"] == "my-model", "自定义值应覆盖默认"
+    _au = _ai_provider_apply("no-such", "sk-" + "c" * 32)
+    assert _au["provider"] == "deepseek", "未知厂商应回退 deepseek"
+    print("  v1.16.0 checks: 多厂商 AI 预设 OK")
 
     # 辅导机读标记解析 + 危机词本地检测
     stripped, meta = _parse_counsel_meta(

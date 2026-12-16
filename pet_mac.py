@@ -109,6 +109,14 @@ CFG = {
     "mood_lonely_seconds": 120,  # 这么久没人理 → 委屈
     "mood_bubble_min": 22.0,  # 心情气泡最小间隔（秒）
     "mood_bubble_max": 40.0,
+    # —— v1.17.0 情绪皮肤 / 多猫群聊 ——
+    "mood_mirror_enabled": True,   # 主人心情分镜像到毛色
+    "mood_mirror_strength": 0.8,   # 镜像强度 0~1，越大色调变化越明显
+    "group_chat_enabled": True,    # 聊天时伙伴一起接话
+    "group_chat_max": 3,           # 最多几只伙伴回应（省 token）
+    "group_chat_stagger": 0.9,     # 气泡错开秒数
+    "persona_enabled": True,       # v1.17.0：模式即人格面具
+    "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
     "idle_max": 7.0,
@@ -195,7 +203,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.16.0"
+APP_VERSION = "1.18.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -390,6 +398,17 @@ SKINS = {
     "紫棠": (0.41, 0.16, 0.41),
     "金柚": (0.89, 0.80, 0.28),
     "赤缇": (0.38, 0.14, 0.18),
+    # 第五批扩展（v1.18.0）：新增 10 款，HSV 分层避撞（与任意皮肤最小距离 ≥ 0.19）
+    "雪青": (0.55, 0.70, 1.62),
+    "蜜柑": (1.52, 0.50, 0.12),
+    "青梅": (0.52, 1.40, 0.58),
+    "豆蔻绿": (0.30, 0.98, 0.26),
+    "月白": (0.92, 1.18, 1.42),
+    "重阳黄": (1.52, 1.18, 0.10),
+    "金桂": (1.55, 1.35, 0.30),
+    "霜降白": (1.12, 1.32, 1.28),
+    "霁蓝": (0.14, 0.50, 1.22),
+    "石榴紫": (0.66, 0.14, 0.98),
 }
 
 # v2.0 本地模式：沿用团子人设，说明自己跑在本机 Ollama 上
@@ -738,7 +757,7 @@ AI_PROVIDERS = {
     "glm": {
         "label": "智谱 GLM",
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "model": "glm-4.7-flash",
+        "model": "glm-4-flash",  # v1.17.0: 4.7 限流/推理超时，改回稳定的 4-flash
         "apply": "open.bigmodel.cn/usercenter/apikeys",
         # 智谱 Key 形如 xxxxxxxx.xxxxxxxx（含一个点），不是 sk- 开头
         "test": lambda k: len(k) >= 16 and "." in k,
@@ -748,6 +767,22 @@ AI_PROVIDERS = {
         "base_url": "https://api.moonshot.cn/v1",
         "model": "moonshot-v1-8k",
         "apply": "platform.moonshot.cn/console/api-keys",
+        "test": lambda k: k.startswith("sk-") and len(k) >= 16,
+    },
+    "claude": {
+        "label": "Claude（Anthropic）",
+        "base_url": "https://api.anthropic.com/v1",
+        "model": "claude-sonnet-4-5",
+        "apply": "console.anthropic.com",
+        # Claude Key 形如 sk-ant-...
+        "test": lambda k: k.startswith("sk-ant-") and len(k) >= 20,
+    },
+    "hunyuan": {
+        "label": "混元（腾讯云 TokenHub）",
+        "base_url": "https://tokenhub.tencentmaas.com/v1",
+        "model": "hy4-flash",  # v1.17.0: flash 版便宜约10倍
+        "apply": "console.cloud.tencent.com/tokenhub",
+        # TokenHub Key 形如 sk-...
         "test": lambda k: k.startswith("sk-") and len(k) >= 16,
     },
 }
@@ -857,12 +892,21 @@ def ai_chat(api_key, messages, model="deepseek-chat",
     if web_search:
         body["tools"] = [{"type": "deepseek_web_search",
                           "name": "deepseek_web_search"}]
-    payload = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=payload, method="POST", headers={
+    # v1.17.0：Claude 兼容层特殊处理——自动识别，不动任何调用点。
+    # 1) Claude 4.7+ 对 temperature<1 返回 400，这里直接去掉该字段用默认值；
+    # 2) 兼容层要求 anthropic-version 头。
+    _is_claude = ("anthropic" in (base_url or "").lower()
+                  or str(model or "").lower().startswith("claude"))
+    _headers = {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + api_key,
         "Accept": "application/json",
-    })
+    }
+    if _is_claude:
+        body.pop("temperature", None)
+        _headers["anthropic-version"] = "2023-06-01"
+    payload = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST", headers=_headers)
 
     last_err = ""
     for attempt in range(retries + 1):
@@ -2059,6 +2103,9 @@ class PetCore:
         # v1.15.0：由 UI 注入的「在场伙伴」提供者，开局时并入 AI 玩家。
         # （core 不直接依赖 PartnerManager，避免耦合；自检时留空即可。）
         self.companion_provider = None
+        # v1.17.0：群聊派发回调（UI 注入）。core 不依赖 UI，自检时留空即跳过。
+        self.group_chat_provider = None
+        self.group_chat_pending = []   # (name, reply) 待主线程落气泡
 
         self.hop = 0.0
         self.hop_vel = 0.0
@@ -2078,6 +2125,24 @@ class PetCore:
         # 「主人正在跟团子说话」和「App 刚启动还没人理它」。
         self.interact_count = 0
         self.mood = "平静"
+        # v1.17.0：主人情绪分（0-100，来自辅导模式），驱动毛色镜像；
+        # 伙伴也要能读自己的（虽然伙伴一般不写日记，默认 None 即用不到）。
+        self.owner_mood = None
+        if not companion:
+            try:
+                self.owner_mood = pet_extra.latest_mood_score(
+                    getattr(self, "journal", None))
+            except Exception:
+                self.owner_mood = None
+        # v1.17.0：开关从保存的配置读（设置面板改后重启仍在）
+        _mc = _ai_load_config()
+        self.mood_mirror_enabled = self._safe_bool(
+            _mc.get("mood_mirror_enabled", CFG["mood_mirror_enabled"]), True)
+        self.group_chat_enabled = self._safe_bool(
+            _mc.get("group_chat_enabled", CFG["group_chat_enabled"]), True)
+        # v1.17.0：人格面具开关（切换模式时换人格口吻）
+        self.persona_enabled = self._safe_bool(
+            _mc.get("persona_enabled", CFG["persona_enabled"]), True)
         self.mood_bubble_text = ""
         self.mood_bubble_until = 0.0
         self.mood_bubble_at = time.time() + random.uniform(10.0, 20.0)
@@ -2831,10 +2896,15 @@ class PetCore:
             base = "团子小助手 · 完全权限"
         elif self.ai_mode == "local":
             base = "和团子聊天 · 本地模式"
+        elif self.ai_mode == "nostalgia":
+            base = "和团子翻旧账 · 回忆杀"
         elif self.search_mode:
             base = "和团子聊天 · 联网搜索"
         else:
             base = "和团子聊天"
+        if getattr(self, "persona_enabled", True):
+            _pm = pet_extra.effective_persona_mode(self.ai_mode, self.search_mode)
+            base += " · " + pet_extra.mode_persona_badge(_pm)
         if self._overlap_active():
             base += " · 重叠%s" % _OVERLAP_LABEL.get(self.overlap_mode, "")
         return base
@@ -2863,6 +2933,12 @@ class PetCore:
             lines = ["团子：喵～ 本地模式开啦，不用 Key 也不用联网！",
                      "（本地模式：我跑在你电脑上的 Ollama 里，"
                      "聊天内容只留在本机；先在设置里装好 Ollama 并下载模型喵～）"]
+        elif self.ai_mode == "nostalgia":
+            lines = list(pet_extra.nostalgia_opening(
+                getattr(self, "memories", []), self.stats,
+                self.days_together(), self.name))
+            lines.append("（回忆杀模式：我会主动翻旧账，"
+                         "你说的每句话都记在本机；旧账少了就多陪我聊几句喵～）")
         elif self.ai_key:
             if self.search_mode:
                 lines = ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
@@ -2997,6 +3073,14 @@ class PetCore:
         threading.Thread(target=self._ai_worker,
                          args=(text, self.ai_mode, self.overlap_mode),
                          daemon=True).start()
+        # v1.17.0 多猫群聊：把这句话也派给在场的伙伴，各自人设接一句。
+        # 回调由 UI 注入；core 自己不碰 UI，自检时可以没有回调。
+        if getattr(self, "group_chat_enabled", False):
+            try:
+                if callable(self.group_chat_provider):
+                    self.group_chat_provider(text)
+            except Exception:
+                pass
 
     # ---------------- v1.13.0 随口设提醒 ----------------
     def _try_remind(self, text):
@@ -3087,7 +3171,7 @@ class PetCore:
     def set_ai_mode(self, mode: str):
         """v1.7.4/v1.8.0：聊天模式体系支持 chat / counsel / study / social / power。"""
         if mode not in ("chat", "counsel", "study", "social", "power",
-                        "local"):
+                        "local", "nostalgia"):
             mode = "chat"
         if mode == self.ai_mode:
             return
@@ -3097,6 +3181,8 @@ class PetCore:
         if self.overlap_mode == mode:
             self.overlap_mode = ""     # v1.9.3：重叠第二模式不能等于主模式
         self.save_state()
+        if getattr(self, "persona_enabled", True):
+            self.hint("戴上了「%s」的面具" % pet_extra.mode_persona(mode)["name"])
         if mode == "chat":
             self.hint("切回聊天模式")
         elif mode == "counsel":
@@ -3111,6 +3197,15 @@ class PetCore:
         elif mode == "local":
             self.hint("本地模式开啦，免 Key、不联网")
             self._chat_bubble("我在你电脑里喵～ 不用 Key 也不用联网～", 4.5)
+        elif mode == "nostalgia":
+            self.hint("回忆杀模式开啦，陪你翻旧账")
+            try:
+                _open = pet_extra.nostalgia_opening(
+                    getattr(self, "memories", []), self.stats,
+                    self.days_together(), self.name)
+                self._chat_bubble(_open[0].split("：", 1)[-1], 5.0)
+            except Exception:
+                self._chat_bubble("翻到旧账啦，我们聊过的都记得喵～", 5.0)
         else:  # social
             self.hint("社交模式开啦，人情世故都能聊")
             self._chat_bubble("不着急、不害怕、脸皮厚一点～", 4.5)
@@ -3163,6 +3258,12 @@ class PetCore:
     def toggle_local(self):
         """v2.0：本地 Ollama 模式开关（气泡淡青色，免 Key）。"""
         self.set_ai_mode("chat" if self.ai_mode == "local" else "local")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def toggle_nostalgia(self):
+        """v1.18.0：回忆杀模式开关（主动翻旧账）。"""
+        self.set_ai_mode("chat" if self.ai_mode == "nostalgia" else "nostalgia")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
 
@@ -3422,6 +3523,11 @@ class PetCore:
                 system = AI_LOCAL_SYSTEM
                 max_tokens = int(CFG["local_max_tokens"])
                 hist = self.ai_history
+            elif mode == "nostalgia":
+                # v1.18.0 回忆杀：主动翻旧账，旧账段在下面 messages 里注入
+                system = pet_extra.NOSTALGIA_SYSTEM
+                max_tokens = int(CFG["ai_max_tokens"])
+                hist = self.ai_history
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 # v1.11.0：联网搜索要给足 token 预算（见 CFG 里的说明）。
@@ -3436,6 +3542,10 @@ class PetCore:
                 system += ("\n\n（重叠模式：同时开启了「%s」，"
                            "请把两种模式的要求融合起来一起满足。）\n%s"
                            % (_OVERLAP_LABEL[ov], secondary))
+            # v1.17.0：模式即人格面具——按主模式叠加面具口吻（不额外花 token）
+            if getattr(self, "persona_enabled", True):
+                _pm = pet_extra.effective_persona_mode(mode, searching)
+                system = pet_extra.mode_persona_system(_pm, system)
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
             # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
@@ -3445,6 +3555,12 @@ class PetCore:
             echo = self._echo_context(user_text)
             if echo:
                 messages.append({"role": "system", "content": echo})
+            # v1.18.0 回忆杀：把旧账素材作为一条 system 注入（纯本地生成，0 token）
+            if mode == "nostalgia":
+                _old = pet_extra.nostalgia_system(
+                    getattr(self, "memories", []), self.stats,
+                    self.days_together())
+                messages.append({"role": "system", "content": _old})
             hist_cap = (int(CFG["study_history"]) if mode == "study"
                         else int(CFG["ai_history"]))
             messages += list(hist[-hist_cap:])
@@ -3485,7 +3601,29 @@ class PetCore:
             ok, reply, actions = False, "错误:" + str(e)[:120], []
         self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
 
+    def _group_drain(self):
+        """主线程：把群聊回复落到各伙伴窗口的气泡（不跨线程碰 Qt）。"""
+        if not getattr(self, "group_chat_pending", None):
+            return
+        items, self.group_chat_pending = self.group_chat_pending, []
+        try:
+            from PyQt6.QtWidgets import QApplication
+            wins = QApplication.topLevelWidgets()
+        except Exception:
+            wins = []
+        for name, reply in items:
+            for w in wins:
+                try:
+                    if (getattr(w, "companion", False)
+                            and getattr(w.core, "name", "") == name
+                            and hasattr(w, "_chat_bubble")):
+                        w._chat_bubble(reply[:CFG["ai_bubble_max_chars"]])
+                        break
+                except Exception:
+                    continue
+
     def _ai_drain(self):
+        self._group_drain()
         """主线程消化后台线程返回的回复（不能跨线程碰 Qt 控件）。"""
         if not self.ai_pending:
             return
@@ -3505,6 +3643,9 @@ class PetCore:
                     if _risk_hit(user_text):
                         meta["risk"] = True
                     self._journal_add(user_text, reply, meta)
+                    # v1.17.0：情绪分同步到毛色镜像（新分数立刻生效）
+                    if isinstance(meta.get("mood"), int):
+                        self.owner_mood = meta["mood"]
                 if do_study:
                     self._study_add(user_text, reply)
                 if do_social:
@@ -4896,6 +5037,16 @@ class PetCore:
             tint = (1 - 0.03 * s, 1 + 0.03 * s, 1 + 0.01 * s)
         else:
             tint = (1.0, 1.0, 1.0)
+        # v1.17.0 情绪皮肤：把主人心情分镜像到毛色（情绪感知）。
+        # 只做算术，本地模式也生效；开关关掉或没有心情分时完全不变。
+        if (getattr(self, "mood_mirror_enabled", False)
+                and getattr(self, "owner_mood", None) is not None):
+            try:
+                _mt = pet_extra.mood_mirror_tint(
+                    self.owner_mood, CFG["mood_mirror_strength"])
+                tint = pet_extra.combine_tint(tint, _mt)
+            except Exception:
+                pass
         # 量化到 0.02，避免色调缓存无限增长
         tint = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2))
         sprite = self._sprite(sx, sy, tint)
@@ -5128,7 +5279,7 @@ class PetCore:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 / 重叠淡紫 / 本地淡青 气泡
+        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 / 重叠淡紫 / 本地淡青 / 回忆杀淡橙红 气泡
         if self._overlap_active():
             bubble_rgb = (232, 218, 255)   # v1.9.3：重叠模式淡紫气泡
         elif self.ai_mode == "counsel":
@@ -5141,6 +5292,8 @@ class PetCore:
             bubble_rgb = (255, 248, 200)   # v1.8.0：权限模式淡黄气泡
         elif self.ai_mode == "local":
             bubble_rgb = (214, 244, 240)   # v2.0：本地模式淡青色气泡
+        elif self.ai_mode == "nostalgia":
+            bubble_rgb = (255, 215, 200)   # v1.18.0：回忆杀模式淡橙红气泡
         elif self.search_mode:
             bubble_rgb = (222, 238, 255)
         else:
@@ -5543,6 +5696,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     def toggle_local():
         core.toggle_local()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
+    def toggle_nostalgia():
+        core.toggle_nostalgia()
         if chat is not None:
             chat.setWindowTitle(core.chat_title())
 
@@ -6382,9 +6540,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mode_box.addItem("社交模式", "social")
             mode_box.addItem("权限模式", "power")
             mode_box.addItem("本地模式（Ollama·免Key）", "local")
+            mode_box.addItem("回忆杀（翻旧账）", "nostalgia")
             mode_box.setCurrentIndex(
                 {"chat": 0, "counsel": 1, "study": 2, "social": 3,
-                 "power": 4, "local": 5}.get(self.core.ai_mode, 0))
+                 "power": 4, "local": 5, "nostalgia": 6}.get(
+                    self.core.ai_mode, 0))
             ai_form.addRow("聊天模式", mode_box)
             overlap_box = QComboBox()
             overlap_box.addItem("关（只用一个模式）", "")
@@ -6394,6 +6554,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 0, {"search": 1, "study": 2, "social": 3,
                     "counsel": 4}.get(self.core.overlap_mode, 0)))
             ai_form.addRow("重叠模式（v1.9.3，气泡变紫）", overlap_box)
+            mood_mirror_box = QCheckBox("情绪皮肤（主人心情分染毛色）")
+            mood_mirror_box.setChecked(self.core.mood_mirror_enabled)
+            ai_form.addRow(mood_mirror_box)
+            group_box = QCheckBox("多猫群聊（聊天时伙伴一起接话）")
+            group_box.setChecked(self.core.group_chat_enabled)
+            ai_form.addRow(group_box)
+            persona_box = QCheckBox("人格面具（切模式换人格口吻）")
+            persona_box.setChecked(getattr(self.core, "persona_enabled", True))
+            ai_form.addRow(persona_box)
             model_edit = QLineEdit()
             model_edit.setPlaceholderText(
                 "留空用所选服务商默认（当前：%s）" % self.core.ai_model)
@@ -6508,6 +6677,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "eco_mode": eco_check.isChecked(),
                     "ai_mode": mode_box.currentData(),
                     "overlap_mode": overlap_box.currentData(),
+                    "mood_mirror_enabled": mood_mirror_box.isChecked(),
+                    "group_chat_enabled": group_box.isChecked(),
+                    "persona_enabled": persona_box.isChecked(),
                     "provider": provider_box.currentData(),
                     "allow_visit": allow_check.isChecked(),
                     "local_base_url": local_url_edit.text().strip(),
@@ -6545,6 +6717,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         self.core.ai_base_url = cfg["base_url"]
                         self.core.hint("AI 服务商已切换为 %s"
                                        % AI_PROVIDERS[cfg["provider"]]["label"])
+                # v1.17.0：开关保存后立即生效
+                self.core.mood_mirror_enabled = mood_mirror_box.isChecked()
+                self.core.group_chat_enabled = group_box.isChecked()
+                self.core.persona_enabled = persona_box.isChecked()
                 # 暗号房间：变了才重连，留空则退出
                 room = "".join(
                     ch for ch in room_edit.text().strip().upper()
@@ -7263,6 +7439,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_local.setChecked(self.core.ai_mode == "local")
             act_local.triggered.connect(toggle_local)
             m.addAction(act_local)
+
+            # —— v1.18.0 回忆杀模式 ——
+            act_nostalgia = QAction("回忆杀（翻旧账）", m)
+            act_nostalgia.setCheckable(True)
+            act_nostalgia.setChecked(self.core.ai_mode == "nostalgia")
+            act_nostalgia.triggered.connect(toggle_nostalgia)
+            m.addAction(act_nostalgia)
 
             act_social = QAction("社交模式", m)
             act_social.setCheckable(True)
@@ -8344,6 +8527,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                  toggle_power, True),
                 ("本地模式：" + self._on_off(core.ai_mode == "local"),
                  toggle_local, True),
+                ("回忆杀（翻旧账）：" + self._on_off(core.ai_mode == "nostalgia"),
+                 toggle_nostalgia, True),
                 ("搜索模式：" + self._on_off(core.search_mode),
                  toggle_search, True),
                 ("重叠模式：" + (_OVERLAP_LABEL.get(core.overlap_mode, "") or "关"),
@@ -8430,10 +8615,66 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._add_back(page, grid, r)
             self._finish_page(1, page)
 
+        # ---------- v1.18.0 皮肤图鉴 ----------
+        def _open_codex(self):
+            """皮肤图鉴弹窗：稀有度 + 一句设定 + 解锁条件，纯展示不换肤。"""
+            entries = pet_extra.codex_entries(
+                list(SKINS.keys()), core.stats, core.days_together(), core.skin)
+            prog = pet_extra.codex_progress(entries)
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("皮肤图鉴 · 已点亮 %d/%d" %
+                               (prog["unlocked"], prog["total"]))
+            dlg.setMinimumSize(560, 460)
+            outer = QVBoxLayout(dlg)
+            head = QLabel("稀有度：★☆☆ 普通　★★☆ 稀有　★★★ 隐藏"
+                          "　·　隐藏皮肤满足条件后点亮（不影响换肤）"
+                          "　·　隐藏 %d/%d" %
+                          (prog["hidden_got"], prog["hidden"]))
+            head.setWordWrap(True)
+            outer.addWidget(head)
+            sa = QScrollArea(dlg)
+            sa.setWidgetResizable(True)
+            inner = QWidget(sa)
+            grid = QGridLayout(inner)
+            grid.setContentsMargins(4, 4, 4, 4)
+            grid.setSpacing(8)
+            cols = 3
+            for i, e in enumerate(entries):
+                rarity = e["label"]
+                mark = "✓" if e["is_current"] else ("" if e["unlocked"] else "[锁]")
+                title = "%s %s · %s %s" % (mark, e["name"], e["stars"], rarity)
+                card = QLabel()
+                card.setTextInteractionFlags(
+                    Qt.TextInteractionFlag.TextSelectableByMouse)
+                if e["unlocked"]:
+                    detail = e["lore"]
+                else:
+                    detail = "解锁条件：%s" % e["cond"]
+                color = e["color"]
+                card.setText('<%s><br><span style="color:%s;font-size:11px;">%s</span>'
+                             % (title, color, detail))
+                card.setStyleSheet(
+                    "QLabel { background:#FFFBF3; border:1px solid %s;"
+                    " border-radius:8px; padding:6px; }" % color)
+                card.setWordWrap(True)
+                grid.addWidget(card, i // cols, i % cols)
+            sa.setWidget(inner)
+            outer.addWidget(sa)
+            close = QPushButton("合上图鉴", dlg)
+            close.clicked.connect(dlg.accept)
+            outer.addWidget(close)
+            dlg.exec()
+
         # ---------- 皮肤页 ----------
         def _build_skin_page(self):
             page = QWidget(self)
-            grid = QGridLayout(page)
+            root = QVBoxLayout(page)
+            codex_btn = QPushButton("皮肤图鉴（稀有度·设定·解锁）", page)
+            codex_btn.clicked.connect(self._open_codex)
+            root.addWidget(codex_btn)
+            skin_grid_holder = QWidget(page)
+            grid = QGridLayout(skin_grid_holder)
+            root.addWidget(skin_grid_holder)
             grid.setContentsMargins(2, 2, 2, 2)
             grid.setSpacing(6)
             cols = 5
@@ -8769,6 +9010,65 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     partners = PartnerManager(win)
     # v1.15.0：把「在场伙伴名单」注入 core，开局时作为 AI 玩家一起玩
     core.companion_provider = partners.game_companions
+
+    # ---------- v1.17.0 多猫群聊派发 ----------
+    def group_chat_dispatch(user_text):
+        """主人发了一句话 -> 每只伙伴按自己人设接一句，气泡错开冒。
+
+        用主团子的 Key / 模型（伙伴自己不配 Key），最多 group_chat_max 只，
+        每只独立线程 + 错开延迟，省 token 又不糊在一起。
+        core 只持有这个回调，不依赖 UI（自检时可为空）。
+        """
+        try:
+            if not getattr(core, "group_chat_enabled", False):
+                return
+            names = list(getattr(partners, "roster", []) or [])
+            names = [r.get("name") or r.get("skin") for r in names
+                     if isinstance(r, dict)]
+            plan = pet_extra.group_plan(
+                names, CFG["group_chat_max"], CFG["group_chat_stagger"])
+        except Exception:
+            return
+        if not plan:
+            return
+
+        def worker(name, tag, delay):
+            try:
+                if delay > 0:
+                    time.sleep(delay)
+                # 找这只伙伴的 core（按 roster 里的 name 反查 skin）
+                _skin = None
+                for _r in (getattr(partners, "roster", []) or []):
+                    if (_r.get("name") or _r.get("skin")) == name:
+                        _skin = _r.get("skin")
+                        break
+                pcore = partners.cores.get(_skin) if _skin else None
+                if pcore is None:
+                    return
+                system = pet_extra.group_persona_system(
+                    name, AI_SYSTEM)
+                messages = [
+                    {"role": "system", "content": system},
+                    {"role": "system", "content": _ai_status(core)},
+                    {"role": "user", "content": user_text},
+                ]
+                ok, reply = ai_chat(
+                    core.ai_key, messages, model=core.ai_model,
+                    base_url=core.ai_base_url,
+                    temperature=CFG["ai_temperature"],
+                    max_tokens=90, timeout=CFG["ai_timeout"])
+                if ok and reply:
+                    core.group_chat_pending.append((name, reply))
+                    # 伙伴自己的聊天窗也留一行
+                    pcore._chat_log("%s：%s" % (name, reply[:60]))
+            except Exception:
+                pass
+
+        for nm, tag, delay in plan:
+            threading.Thread(target=worker, args=(nm, tag, delay),
+                             daemon=True).start()
+
+    core.group_chat_provider = group_chat_dispatch
 
     def on_quit():
         # 隐藏期间计时器停着，退出前把这笔“离开时间”补上
@@ -9475,7 +9775,7 @@ def _selftest_body():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 118
+    assert len(SKINS) == 128
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -9530,10 +9830,11 @@ def _selftest_body():
     core.mood_bubble_until = 0.0
     core.hearts = []
     core.floats = []
+    core.persona_enabled = True
     core.ai_mode = "chat"
-    assert core.chat_title() == "和团子聊天"
+    assert core.chat_title() == "和团子聊天 · 面具·团子"
     core.ai_mode = "counsel"
-    assert core.chat_title() == "和团子说说话 · 心理辅导"
+    assert core.chat_title() == "和团子说说话 · 心理辅导 · 面具·听雨"
     core._chat_bubble("喵～ 这是 AI 回复气泡测试，看看会不会自动折行。", 30.0)
     f11 = core.render()
     f11.save(os.path.join(out, "mac_test_chat.png"))
@@ -9545,40 +9846,55 @@ def _selftest_body():
 
     # v1.7.4~v1.7.6（本地分支移植）：四模式 / 搜索 / 辅导升级 / 笔记 / 心情报告
     core.search_mode = False
-    assert core.chat_title() == "和团子聊天"
+    assert core.chat_title() == "和团子聊天 · 面具·团子"
     core.search_mode = True
-    assert core.chat_title() == "和团子聊天 · 联网搜索"
+    assert core.chat_title() == "和团子聊天 · 联网搜索 · 面具·小书童"
     core.search_mode = False
     core.set_ai_mode("study")
     assert core.ai_mode == "study"
-    assert core.chat_title() == "和团子一起学习"
+    assert core.chat_title() == "和团子一起学习 · 面具·小墨"
     core.set_ai_mode("social")
-    assert core.chat_title() == "和团子聊聊人际"
+    assert core.chat_title() == "和团子聊聊人际 · 面具·阿灵"
     core.set_ai_mode("counsel")
-    assert core.chat_title() == "和团子说说话 · 心理辅导"
+    assert core.chat_title() == "和团子说说话 · 心理辅导 · 面具·听雨"
     # v2.0 本地模式：免 Key、标题正确、地址/模型可配置
     core.ai_key = ""
     core.set_ai_mode("local")
     assert core.ai_mode == "local"
-    assert core.chat_title() == "和团子聊天 · 本地模式"
+    assert core.chat_title() == "和团子聊天 · 本地模式 · 面具·团团"
     assert core.chat_key_mode is False
     assert core.local_base_url.startswith("http://")
     assert core.local_model
+    # v1.18.0 回忆杀模式：标题 + welcome 里的旧账（纯本地，不联网）
+    core.ai_key = "sk-test"
+    core.set_ai_mode("nostalgia")
+    assert core.ai_mode == "nostalgia"
+    assert core.chat_title() == "和团子翻旧账 · 回忆杀 · 面具·小忆"
+    assert any("旧账" in ln or "第" in ln for ln in core.welcome_lines())
+    core.set_ai_mode("chat")
     core.set_ai_mode("chat")
     assert core.ai_mode == "chat"
 
     # ---- v1.16.0 多厂商 AI 预设 ----
-    assert set(AI_PROVIDERS) == {"deepseek", "openai", "qwen", "glm", "kimi"}, "应登记 5 家厂商"
+    assert set(AI_PROVIDERS) == {"deepseek", "openai", "qwen", "glm", "kimi",
+                                  "claude", "hunyuan"}, "应登记 7 家厂商"
     assert AI_PROVIDERS["openai"]["base_url"] == "https://api.openai.com/v1"
     assert AI_PROVIDERS["qwen"]["model"] == "qwen-plus"
     assert AI_PROVIDERS["glm"]["base_url"].endswith("/api/paas/v4")
     assert AI_PROVIDERS["kimi"]["base_url"] == "https://api.moonshot.cn/v1"
+    assert AI_PROVIDERS["claude"]["base_url"] == "https://api.anthropic.com/v1"
+    assert AI_PROVIDERS["claude"]["model"].startswith("claude-")
+    assert AI_PROVIDERS["hunyuan"]["base_url"].endswith("/v1")
+    assert AI_PROVIDERS["hunyuan"]["model"] == "hy4-flash"
     # key 校验：sk- 格式通用、智谱点号格式、乱 key 拒绝
     assert _ai_key_valid("sk-" + "a" * 32, "openai")
     assert _ai_key_valid("sk-" + "a" * 32, "deepseek")
     assert _ai_key_valid("abcdefgh.ijklmnopqrst", "glm"), "智谱 key 是 id.secret 格式"
     assert not _ai_key_valid("short", "openai"), "太短的 key 应拒绝"
     assert not _ai_key_valid("sk-" + "a" * 32, "glm"), "sk- key 不该通过智谱校验"
+    assert _ai_key_valid("sk-ant-" + "a" * 32, "claude"), "Claude key 是 sk-ant- 开头"
+    assert not _ai_key_valid("sk-" + "a" * 32, "claude"), "普通 sk- 不该通过 Claude 校验"
+    assert _ai_key_valid("sk-" + "a" * 32, "hunyuan"), "混元 key 是 sk- 开头"
     # 预设应用：默认地址/模型 + 自定义覆盖
     _ap = _ai_provider_apply("openai", "sk-" + "a" * 32)
     assert _ap["base_url"] == "https://api.openai.com/v1" and _ap["model"] == "gpt-4o-mini"
@@ -9588,6 +9904,39 @@ def _selftest_body():
     _au = _ai_provider_apply("no-such", "sk-" + "c" * 32)
     assert _au["provider"] == "deepseek", "未知厂商应回退 deepseek"
     print("  v1.16.0 checks: 多厂商 AI 预设 OK")
+    # ---- v1.17.0 情绪皮肤 + 多猫群聊 ----
+    t_low = pet_extra.mood_mirror_tint(10)
+    t_high = pet_extra.mood_mirror_tint(95)
+    t_mid = pet_extra.mood_mirror_tint(50)
+    assert t_mid == (1.0, 1.0, 1.0), "中性心情分应无染色"
+    assert t_low[0] < 1.0 < t_low[2], "低分应偏冷（红降蓝升）"
+    assert t_high[0] > 1.0 > t_high[2], "高分应偏暖（红升蓝降）"
+    assert pet_extra.mood_mirror_tint(10, 0) == (1.0, 1.0, 1.0), "强度0应无变化"
+    assert abs(pet_extra.combine_tint((1.2, 1.0, 0.8), (1.1, 1.0, 0.9))[0]
+               - 1.32) < 0.01, "tint 相乘错误"
+    assert pet_extra.latest_mood_score(
+        [{"mood": 30}, {"mood": 78}]) == 78, "应取最新心情分"
+    assert pet_extra.latest_mood_score([{"mood": "x"}]) is None
+    plan = pet_extra.group_plan(["a", "b", "c", "d", "e"], max_speakers=3)
+    assert len(plan) == 3, "群聊最多3只"
+    assert plan[0][2] < plan[1][2] < plan[2][2], "气泡应错开延迟"
+    assert pet_extra.group_persona_for("同一只") == pet_extra.group_persona_for(
+        "同一只"), "人设分配应稳定"
+    assert len(pet_extra.GROUP_PERSONAS) >= 3
+    print("  v1.17.0 checks: 情绪皮肤 + 多猫群聊 OK")
+    # ---- v1.17.0 人格面具 ----
+    assert pet_extra.mode_persona_checks()
+    print("  v1.17.0 checks: 人格面具 OK")
+    # ---- v1.18.0 回忆杀 + 皮肤图鉴 ----
+    assert pet_extra.nostalgia_checks()
+    assert pet_extra.codex_checks()
+    assert "nostalgia" in pet_extra.MODE_PERSONAS
+    _codes = pet_extra.codex_entries(
+        list(SKINS.keys()), core.stats, core.days_together(), core.skin)
+    assert len(_codes) == len(SKINS)
+    assert pet_extra.codex_progress(_codes)["total"] == len(SKINS)
+    print("  v1.18.0 checks: 回忆杀 + 皮肤图鉴 OK")
+
 
     # 辅导机读标记解析 + 危机词本地检测
     stripped, meta = _parse_counsel_meta(
@@ -9931,7 +10280,7 @@ def _selftest_body():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 58 扩展)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")

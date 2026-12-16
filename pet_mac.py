@@ -116,6 +116,10 @@ CFG = {
     "group_chat_max": 3,           # 最多几只伙伴回应（省 token）
     "group_chat_stagger": 0.9,     # 气泡错开秒数
     "persona_enabled": True,       # v1.17.0：模式即人格面具
+    # v1.19.0：多 Key 故障转移 —— 网络/限流错误时自动换下一家已存 Key，本地 Ollama 兜底
+    "ai_failover": True,
+    "ai_failover_local": True,     # 兜底是否包含本地 Ollama
+    "persona_skin_enabled": True,  # v1.19.1：切面具时猫染成气泡同色系
     "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
@@ -203,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.18.0"
+APP_VERSION = "1.19.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -963,6 +967,42 @@ def ai_chat(api_key, messages, model="deepseek-chat",
         except Exception as e:
             return False, "错误:" + str(e)[:120]
     return False, last_err or "未知网络错误"
+
+
+def ai_chat_failover(candidates, messages, temperature=0.9, max_tokens=120,
+                     timeout=30.0, web_search=False):
+    """v1.19.0：按候选顺序逐个试 ai_chat，任一成功即返回。
+
+    candidates 来自 pet_extra.failover_candidates（当前厂商 → 其它已存 Key → 本地 Ollama）。
+    认证/余额类错误（401/402）不转移，直接返回——换一家也没用。
+    返回 (ok, 文本, 实际使用的候选 dict)。全失败时文本是最后一家的错误。
+    """
+    if not candidates:
+        return False, "没配 AI Key，也没开本地模型（去设置里填一下喵～）", None
+    last_err = ""
+    last_used = None
+    for idx, c in enumerate(candidates):
+        local = bool(c.get("is_local"))
+        key = "ollama" if local else str(c.get("key", ""))
+        model = str(c.get("model", "") or "deepseek-chat")
+        base = str(c.get("base_url", "") or "https://api.deepseek.com")
+        # 联网搜索工具是 DeepSeek 专有，别带给别家（会被拒）
+        use_search = bool(web_search) and not local and "deepseek" in base.lower()
+        ok, reply = ai_chat(
+            key, messages, model=model, base_url=base,
+            temperature=temperature, max_tokens=max_tokens, timeout=timeout,
+            # 故障转移时每家少试几次，避免一圈下来等太久
+            retries=1, web_search=use_search)
+        if ok:
+            return True, reply, c
+        last_err, last_used = reply, c
+        if idx < len(candidates) - 1:
+            # 认证/余额错误通常换付费厂商也没用；但如果后面有本地 Ollama
+            # 兜底（免 Key），照样值得切过去——这正是没网/Key 挂掉时的救命路径。
+            _later_has_local = any(x.get("is_local") for x in candidates[idx + 1:])
+            if not pet_extra.should_failover(reply) and not _later_has_local:
+                break
+    return False, last_err, last_used
 
 
 # =============================================================
@@ -1896,7 +1936,9 @@ class PetCore:
         # —— v1.5 AI 聊天 / 心理辅导 ——
         self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
         if self.ai_mode not in ("chat", "counsel", "study", "social",
-                                "power", "local"):
+                                "power", "local", "nostalgia",
+                                "code", "translate", "writing", "rant",
+                                "kitchen", "sleep", "group"):
             self.ai_mode = "chat"
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
@@ -2185,6 +2227,8 @@ class PetCore:
         self.on_beep = None
         self.on_quit = None
         self.on_chat_log = None        # 把一行文本写进聊天窗（Qt 层注入）
+        # v1.19.8：模式/搜索/重叠切换后通知窗口层同步已打开聊天窗标题
+        self.on_mode_changed = None
 
         self._prepare_sprite()
 
@@ -2903,7 +2947,8 @@ class PetCore:
         else:
             base = "和团子聊天"
         if getattr(self, "persona_enabled", True):
-            _pm = pet_extra.effective_persona_mode(self.ai_mode, self.search_mode)
+            _pm = pet_extra.effective_persona_mode(
+                self.ai_mode, self.search_mode, self._overlap_active())
             base += " · " + pet_extra.mode_persona_badge(_pm)
         if self._overlap_active():
             base += " · 重叠%s" % _OVERLAP_LABEL.get(self.overlap_mode, "")
@@ -3147,6 +3192,13 @@ class PetCore:
             return False
         cfg = _ai_load_config()
         cfg.update(_ai_provider_apply(provider, key, base_url, model))
+        # v1.19.0：把这家 Key 记进 provider_keys，供故障转移换用
+        saved = cfg.get("provider_keys")
+        if not isinstance(saved, dict):
+            saved = {}
+        saved[provider] = {"key": key, "model": cfg["model"],
+                           "base_url": cfg["base_url"]}
+        cfg["provider_keys"] = saved
         _ai_save_config(cfg)
         self.ai_provider = cfg["provider"]
         self.ai_key = key
@@ -3171,7 +3223,8 @@ class PetCore:
     def set_ai_mode(self, mode: str):
         """v1.7.4/v1.8.0：聊天模式体系支持 chat / counsel / study / social / power。"""
         if mode not in ("chat", "counsel", "study", "social", "power",
-                        "local", "nostalgia"):
+                        "local", "nostalgia", "code", "translate",
+                        "writing", "rant", "kitchen", "sleep", "group"):
             mode = "chat"
         if mode == self.ai_mode:
             return
@@ -3180,9 +3233,17 @@ class PetCore:
         self.chat_key_mode = (not self.ai_key) and mode != "local"
         if self.overlap_mode == mode:
             self.overlap_mode = ""     # v1.9.3：重叠第二模式不能等于主模式
+        # v1.19.4：多猫群聊模式——换上「小群」时确保伙伴接话开关打开
+        if mode == "group" and not self.group_chat_enabled:
+            self.group_chat_enabled = True
+            _cfg = _ai_load_config()
+            _cfg["group_chat_enabled"] = True
+            _ai_save_config(_cfg)
         self.save_state()
         if getattr(self, "persona_enabled", True):
             self.hint("戴上了「%s」的面具" % pet_extra.mode_persona(mode)["name"])
+        # v1.19.1：面具联动改为"染成气泡色"——只在渲染层叠加倍率，
+        # 不再改 self.skin（不污染图鉴收集、不覆盖手动选的皮肤）。
         if mode == "chat":
             self.hint("切回聊天模式")
         elif mode == "counsel":
@@ -3206,9 +3267,72 @@ class PetCore:
                 self._chat_bubble(_open[0].split("：", 1)[-1], 5.0)
             except Exception:
                 self._chat_bubble("翻到旧账啦，我们聊过的都记得喵～", 5.0)
+        elif mode in pet_extra.NEW_MODE_SYSTEMS:
+            # v1.19.4：7 个新聊天模式（小群/小码/小译/小笔/小炮/小厨/小眠）
+            _hints = {
+                "code": ("编程模式开啦，写代码查 bug 都交给我", "代码写好交给你喵～"),
+                "translate": ("翻译模式开啦，中外文都能聊", "这句地道说法是……"),
+                "writing": ("写作模式开啦，润色起名都行", "换个说法更好～"),
+                "rant": ("吐槽模式开啦，我站你这边", "来，我陪你骂！"),
+                "kitchen": ("厨房模式开啦，报菜谱算配料", "放点盐，够了！"),
+                "sleep": ("哄睡模式开啦，慢慢来", "困了吧……晚安。"),
+                "group": ("多猫群聊开啦，伙伴们一起接话", "大家都来聊两句！"),
+            }
+            _h, _b = _hints[mode]
+            self.hint(_h)
+            self._chat_bubble(_b, 4.0)
         else:  # social
             self.hint("社交模式开啦，人情世故都能聊")
             self._chat_bubble("不着急、不害怕、脸皮厚一点～", 4.5)
+        # v1.19.8：统一通知窗口层同步聊天窗标题（覆盖 7 个新模式/皮肤面板等
+        # 所有经 set_ai_mode 的切换入口，避免开着聊天窗切模式后标题停留旧模式）。
+        self._notify_mode_changed()
+
+    def _notify_mode_changed(self):
+        """v1.19.8：模式相关状态变化后回调窗口层刷新聊天窗标题。"""
+        cb = getattr(self, "on_mode_changed", None)
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def set_mode_skin(self, mode):
+        """v1.19.2：皮肤面板里"换上人格面具皮肤" = 打开对应模式。
+
+        名字/配色由 pet_extra.mode_skin_entries() 提供；这里只负责切换状态。
+        搜索是小书童面具：落到聊天模式并打开搜索开关，气泡走淡蓝同源色。
+        不碰 self.skin，图鉴收集与手动皮肤都不受影响。
+        """
+        if mode not in pet_extra.MODE_SKIN_ORDER:
+            return False
+        if mode == "search":
+            if self.ai_mode != "chat":
+                self.set_ai_mode("chat")
+            if self.overlap_mode:
+                self.overlap_mode = ""   # 小书童与重叠互斥，先脱小叠
+                self.save_state()
+            if not self.search_mode:
+                self.toggle_search()
+            self.hint("换上了「小书童」皮肤")
+        elif mode == "overlap":
+            # v1.19.3：换上「小叠」= 打开重叠模式（气泡淡紫、戴小叠面具）
+            if self.search_mode:
+                self.toggle_search()       # 脱下小书童，避免气泡串成淡蓝
+            if not self._overlap_active():
+                # 重叠第二模式不能等于主模式；toggle_overlap 会跳过同名的那个
+                self.toggle_overlap()
+            self.hint("换上了「小叠」皮肤（重叠模式）")
+        else:
+            if self.search_mode:
+                self.toggle_search()   # 脱下小书童，避免气泡串成淡蓝
+            if self.overlap_mode:
+                self.overlap_mode = ""   # 换回主模式皮肤时脱下小叠
+                self.save_state()
+            if self.ai_mode != mode:
+                self.set_ai_mode(mode)
+            self.hint("换上了「%s」皮肤" % pet_extra.mode_persona(mode)["name"])
+        return True
 
     def toggle_counsel(self):
         self.set_ai_mode("chat" if self.ai_mode == "counsel" else "counsel")
@@ -3226,6 +3350,7 @@ class PetCore:
             self.hint("搜索模式关啦")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
+        self._notify_mode_changed()
 
     def toggle_overlap(self):
         """v1.9.3：重叠模式开关——循环选择第二个聊天模式，气泡变紫色。"""
@@ -3248,6 +3373,7 @@ class PetCore:
             self.hint("重叠模式关啦")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
+        self._notify_mode_changed()
 
     def toggle_study(self):
         """v1.7.4：学习模式开关（气泡变淡绿色）。"""
@@ -3528,6 +3654,11 @@ class PetCore:
                 system = pet_extra.NOSTALGIA_SYSTEM
                 max_tokens = int(CFG["ai_max_tokens"])
                 hist = self.ai_history
+            elif mode in pet_extra.NEW_MODE_SYSTEMS:
+                # v1.19.4：7 个新聊天模式，system 是可爱的纯字符串常量（0 token）
+                system = pet_extra.NEW_MODE_SYSTEMS[mode]
+                max_tokens = int(CFG["ai_max_tokens"])
+                hist = self.ai_history
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 # v1.11.0：联网搜索要给足 token 预算（见 CFG 里的说明）。
@@ -3544,7 +3675,8 @@ class PetCore:
                            % (_OVERLAP_LABEL[ov], secondary))
             # v1.17.0：模式即人格面具——按主模式叠加面具口吻（不额外花 token）
             if getattr(self, "persona_enabled", True):
-                _pm = pet_extra.effective_persona_mode(mode, searching)
+                _pm = pet_extra.effective_persona_mode(
+                    mode, searching, bool(ov))
                 system = pet_extra.mode_persona_system(_pm, system)
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
@@ -3588,15 +3720,51 @@ class PetCore:
                 # deepseek-flash 模型）。换到别的厂商后没有这套工具，
                 # 降级为该厂商自己的模型的普通对话，避免带上专有参数被拒。
                 _ds_search = searching and getattr(self, "ai_provider", "") == "deepseek"
-                ok, reply = ai_chat(self.ai_key, messages,
-                                    model=(CFG["ai_search_model"] if _ds_search
-                                           else self.ai_model),
-                                    base_url=self.ai_base_url,
-                                    temperature=CFG["ai_temperature"],
-                                    max_tokens=(CFG["ai_search_max_tokens"]
-                                                if _ds_search else max_tokens),
-                                    timeout=CFG["ai_timeout"],
-                                    web_search=_ds_search)
+                # v1.19.0：多 Key 故障转移——当前厂商失败自动换下一家已存 Key，
+                # 最后用本地 Ollama 兜底（全部来自 ai.json，不新增存档）
+                _chain = []
+                if CFG.get("ai_failover", True):
+                    _saved = {}
+                    try:
+                        _cfg = _ai_load_config()
+                        _saved = _cfg.get("provider_keys", {}) or {}
+                    except Exception:
+                        pass
+                    # 当前厂商也放进 saved（用实时字段，确保 Key 一定在链首）
+                    _saved = dict(_saved)
+                    _saved[getattr(self, "ai_provider", "deepseek")] = {
+                        "key": self.ai_key, "model": self.ai_model,
+                        "base_url": self.ai_base_url}
+                    _chain = pet_extra.failover_candidates(
+                        getattr(self, "ai_provider", "deepseek"), _saved,
+                        AI_PROVIDERS, self.local_base_url, self.local_model,
+                        local_ready=bool(CFG.get("ai_failover_local", True)))
+                if _chain:
+                    ok, reply, _used = ai_chat_failover(
+                        _chain, messages, temperature=CFG["ai_temperature"],
+                        max_tokens=(CFG["ai_search_max_tokens"]
+                                    if _ds_search else max_tokens),
+                        timeout=CFG["ai_timeout"], web_search=_ds_search)
+                    # 若实际换了服务商/本地，给个轻提示（不刷屏）
+                    if ok and _used and _used.get("provider") not in (
+                            None, getattr(self, "ai_provider", "")):
+                        self.ai_pending.append((
+                            True, "［已自动切换到%s］" % (
+                                "本地模型" if _used.get("is_local")
+                                else AI_PROVIDERS.get(
+                                    _used.get("provider"), {}).get(
+                                        "label", _used.get("provider"))),
+                            user_text, mode, ov, []))
+                else:
+                    ok, reply = ai_chat(self.ai_key, messages,
+                                        model=(CFG["ai_search_model"] if _ds_search
+                                               else self.ai_model),
+                                        base_url=self.ai_base_url,
+                                        temperature=CFG["ai_temperature"],
+                                        max_tokens=(CFG["ai_search_max_tokens"]
+                                                    if _ds_search else max_tokens),
+                                        timeout=CFG["ai_timeout"],
+                                        web_search=_ds_search)
         except Exception as e:
             ok, reply, actions = False, "错误:" + str(e)[:120], []
         self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
@@ -4564,7 +4732,8 @@ class PetCore:
 
         ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
         if ai_mode not in ("chat", "counsel", "study", "social", "power",
-                           "local"):
+                           "local", "nostalgia", "code", "translate", "writing",
+                           "rant", "kitchen", "sleep", "group"):
             ai_mode = self.ai_mode
         if ai_mode != self.ai_mode:
             self.ai_mode = ai_mode
@@ -4930,6 +5099,27 @@ class PetCore:
         self.hearts = [h for h in self.hearts if h["age"] < h["life"]]
 
     # ---------------- 绘制 ----------------
+    def _skin_persona_mult(self):
+        """当前皮肤 × 面具联动的复合染色倍率（与 _tinted 内部一致）。
+
+        v1.19.7：_sprite 缓存 key 必须包含它。否则切模式/皮肤后，
+        心情倍率没变、呼吸尺寸量化后又常常相同，就会命中旧模式颜色的
+        缓存图，等呼吸幅度跨过量化阈值才刷新——肉眼就是猫在旧色和
+        新色之间一闪一闪地跳。
+        """
+        sr = sg = sb = 1.0
+        if self.skin in SKINS:
+            sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
+        br = bg = bb = 1.0
+        if CFG.get("persona_skin_enabled", True):
+            _bt = pet_extra.persona_bubble_tint_for_mode(
+                getattr(self, "ai_mode", "chat"),
+                getattr(self, "search_mode", False),
+                self._overlap_active())
+            if _bt:
+                br, bg, bb = _bt
+        return (sr * br, sg * bg, sb * bb)
+
     def _tinted(self, rm: float, gm: float, bm: float,
                 skinless: bool = False) -> Image.Image:
         """皮肤倍率 × 心情倍率一起给猫上色；1.0 表示不变。
@@ -4944,6 +5134,15 @@ class PetCore:
             else:
                 sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
                 rm, gm, bm = rm * sr, gm * sg, bm * sb
+            # v1.19.1：面具联动染色——猫本体染成当前模式气泡的同色系。
+            # 只改渲染用倍率，不动 self.skin，因此不污染图鉴收集、不剥夺手动皮肤。
+            if CFG.get("persona_skin_enabled", True):
+                _bt = pet_extra.persona_bubble_tint_for_mode(
+                    getattr(self, "ai_mode", "chat"),
+                    getattr(self, "search_mode", False),
+                    self._overlap_active())
+                if _bt:
+                    rm, gm, bm = rm * _bt[0], gm * _bt[1], bm * _bt[2]
         if abs(rm - 1) < 0.001 and abs(gm - 1) < 0.001 and abs(bm - 1) < 0.001:
             return self.base
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
@@ -4963,7 +5162,12 @@ class PetCore:
         # 缩放量化到 1/250：呼吸这种微幅变化会复用缓存，省掉大量重采样
         qx = round(sx * 250) / 250
         qy = round(sy * 250) / 250
-        key = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2), qx, qy)
+        # v1.19.7：把皮肤×面具复合倍率纳入 key，切模式/皮肤后即使
+        # 心情倍率和量化尺寸没变，也不会再命中旧颜色的缓存图（闪跳根因）。
+        sm = self._skin_persona_mult()
+        key = (round(tint[0] * sm[0], 3),
+               round(tint[1] * sm[1], 3),
+               round(tint[2] * sm[2], 3), qx, qy)
         img = self._sprite_cache.get(key)
         if img is None:
             b = self._tinted(tint[0], tint[1], tint[2])
@@ -5021,8 +5225,13 @@ class PetCore:
 
         # —— 心情色调：红=饿慌 / 粉=开心 / 蓝=委屈 / 淡蓝=困困 ——
         if self.mood == "饿慌":
-            s = 0.5 + 0.5 * math.sin(now * 3.4)
-            tint = (1 + 0.30 * s, 1 - 0.55 * s, 1 - 0.58 * s)
+            # v1.19.6：原来是 sin(now*3.4) 配 0.55/0.58 大振幅，每 1.85 秒
+            # 在"通红"与"原色"间来回摆，看起来像皮肤一闪一闪地跳。
+            # 改为恒定的温和红晕 + 极慢极小呼吸，只表达"饿了"，不再闪。
+            breathe = 0.5 + 0.5 * math.sin(now * 0.8)
+            tint = (1 + 0.12 + 0.02 * breathe,
+                    1 - 0.20 - 0.02 * breathe,
+                    1 - 0.22 - 0.02 * breathe)
         elif self.mood == "开心":
             s = 0.5 + 0.5 * math.sin(now * 1.6)
             tint = (1 + 0.10 * (0.6 + 0.4 * s), 1 + 0.02 * s, 1 - 0.06 * (0.6 + 0.4 * s))
@@ -5280,24 +5489,9 @@ class PetCore:
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
         # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 / 重叠淡紫 / 本地淡青 / 回忆杀淡橙红 气泡
-        if self._overlap_active():
-            bubble_rgb = (232, 218, 255)   # v1.9.3：重叠模式淡紫气泡
-        elif self.ai_mode == "counsel":
-            bubble_rgb = (255, 240, 248)
-        elif self.ai_mode == "study":
-            bubble_rgb = (226, 246, 226)
-        elif self.ai_mode == "social":
-            bubble_rgb = (255, 240, 220)
-        elif self.ai_mode == "power":
-            bubble_rgb = (255, 248, 200)   # v1.8.0：权限模式淡黄气泡
-        elif self.ai_mode == "local":
-            bubble_rgb = (214, 244, 240)   # v2.0：本地模式淡青色气泡
-        elif self.ai_mode == "nostalgia":
-            bubble_rgb = (255, 215, 200)   # v1.18.0：回忆杀模式淡橙红气泡
-        elif self.search_mode:
-            bubble_rgb = (222, 238, 255)
-        else:
-            bubble_rgb = (255, 252, 245)
+        # v1.19.1：气泡色与猫染色共用 pet_extra.PERSONA_BUBBLE_RGB，严格同源
+        bubble_rgb = pet_extra.persona_bubble_rgb(
+            self.ai_mode, self._overlap_active(), self.search_mode)
         d.rounded_rectangle([x, y, x + box_w, y + total_h + pad * 2],
                             radius=sc(10),
                             fill=(bubble_rgb[0], bubble_rgb[1], bubble_rgb[2],
@@ -5678,6 +5872,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     core.on_chat_log = lambda text: (chat.append(text)
                                      if chat is not None else None)
+    # v1.19.8：任何模式/搜索/重叠切换后，统一同步已打开聊天窗的标题。
+    # 覆盖菜单 7 个新模式、皮肤面板面具按钮等所有切换入口。
+    core.on_mode_changed = lambda: (
+        chat.setWindowTitle(core.chat_title()) if chat is not None else None)
 
     def toggle_counsel():
         core.toggle_counsel()
@@ -6419,9 +6617,21 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pass
             dlg.setMinimumWidth(480)
-            outer = QVBoxLayout(dlg)
+            dlg.setMaximumHeight(700)   # 超高由内部滚动区承载
+            # v1.19.5：设置内容多，包一层滚动区，窗口超高也能滚到底
+            dlg_scroll = QScrollArea(dlg)
+            dlg_scroll.setWidgetResizable(True)
+            dlg_scroll.setFrameShape(QFrame.Shape.NoFrame)
+            dlg_scroll.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            dlg_content = QWidget(dlg_scroll)
+            outer = QVBoxLayout(dlg_content)
             outer.setContentsMargins(18, 16, 18, 14)
             outer.setSpacing(10)
+            dlg_root = QVBoxLayout(dlg)
+            dlg_root.setContentsMargins(0, 0, 0, 0)
+            dlg_root.addWidget(dlg_scroll)
+            dlg_scroll.setWidget(dlg_content)
 
             title = QLabel("团子的小设置")
             font = title.font()
@@ -6563,6 +6773,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             persona_box = QCheckBox("人格面具（切模式换人格口吻）")
             persona_box.setChecked(getattr(self.core, "persona_enabled", True))
             ai_form.addRow(persona_box)
+            # v1.19.1：故障转移 / 面具联动染色开关
+            failover_box = QCheckBox("网络出问题时自动换一家 AI（含本地兜底）")
+            failover_box.setChecked(bool(CFG.get("ai_failover", True)))
+            ai_form.addRow(failover_box)
+            pskin_box = QCheckBox("切面具时猫染成气泡同色（不改皮肤/图鉴）")
+            pskin_box.setChecked(bool(CFG.get("persona_skin_enabled", True)))
+            ai_form.addRow(pskin_box)
             model_edit = QLineEdit()
             model_edit.setPlaceholderText(
                 "留空用所选服务商默认（当前：%s）" % self.core.ai_model)
@@ -6721,6 +6938,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.core.mood_mirror_enabled = mood_mirror_box.isChecked()
                 self.core.group_chat_enabled = group_box.isChecked()
                 self.core.persona_enabled = persona_box.isChecked()
+                # v1.19.0：故障转移 / 面具联动换肤开关（运行时生效）
+                CFG["ai_failover"] = failover_box.isChecked()
+                CFG["persona_skin_enabled"] = pskin_box.isChecked()
                 # 暗号房间：变了才重连，留空则退出
                 room = "".join(
                     ch for ch in room_edit.text().strip().upper()
@@ -6733,7 +6953,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 dlg.accept()
 
             save_btn.clicked.connect(save)
-            outer.addWidget(buttons)
+            dlg_root.addWidget(buttons)   # v1.19.5：按钮固定在滚动区外，始终可见
             return dlg
 
         def _apply_settings_values(self, values):
@@ -8431,6 +8651,59 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             else:
                 self._close()
 
+        def _run_skin(self, cb):
+            """v1.19.5：换皮肤/面具只原地刷新选中态，不重建整页——消除闪烁。"""
+            try:
+                cb()
+            except Exception:
+                try:
+                    core.hint("哎呀，面板这边出错了…")
+                except Exception:
+                    pass
+            self._refresh_skin_selection()
+
+        def _refresh_skin_selection(self):
+            """只改皮肤页按钮的文字(✓)与描边，不销毁任何 widget。"""
+            try:
+                _ai = getattr(core, "ai_mode", "chat")
+                _se = getattr(core, "search_mode", False)
+                _ov = bool(getattr(core, "_overlap_active", lambda: False)())
+                # v1.19.6：人格面具皮肤与颜色皮肤互斥打勾——面板里永远只有一个 ✓，
+                # 不再出现"两区各亮一个勾、切来切去像两个皮肤在跳"的错觉。
+                _persona_on = (_ai != "chat") or bool(_se) or bool(_ov)
+                for b in getattr(self, "_buttons", []):
+                    if not isinstance(b, QPushButton):
+                        continue
+                    _txt = b.text().replace("✓", "").strip()
+                    if not b.property("skinMode") and not b.property("skinColor"):
+                        continue
+                    if b.property("skinMode"):
+                        # 面具生效时只让面具区打勾；chat 无搜索无重叠时面具区不打勾
+                        _on = _persona_on and pet_extra.mode_skin_is_active(
+                            b.property("skinMode"), _ai, _se, _ov)
+                        b.setText(("✓ " if _on else "") + _txt)
+                        b.setStyleSheet(
+                            "QPushButton {"
+                            " background-color: #FFF0DF;"
+                            " border: 2px solid %s;"
+                            " border-radius: 10px; padding: 4px 2px;"
+                            " color: #5B3A1E; font-size: 12px;"
+                            "}" % ("#FF8C3B" if _on else "rgba(150,110,60,90)"))
+                    else:
+                        # 面具生效时颜色皮肤区不打勾，避免两区同时亮勾来回跳
+                        _on = (not _persona_on) and (core.skin == b.property("skinColor"))
+                        b.setText(("✓ " if _on else "") + _txt)
+                        b.setStyleSheet(
+                            "QPushButton {"
+                            " background-color: #FFF6E8;"
+                            " border: %dpx solid %s;"
+                            " border-radius: 10px; padding: 4px 2px;"
+                            " color: #5B3A1E; font-size: 12px;"
+                            "}" % (2 if _on else 1,
+                                   "#FF8C3B" if _on else "rgba(150, 110, 60, 90)"))
+            except Exception:
+                pass
+
         # ---------- 重建（每次打开面板都按 core 状态刷新全部文字） ----------
         def rebuild(self):
             idx = self.stack.currentIndex()
@@ -8533,6 +8806,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                  toggle_search, True),
                 ("重叠模式：" + (_OVERLAP_LABEL.get(core.overlap_mode, "") or "关"),
                  toggle_overlap, True),
+                # v1.19.5：7 个新聊天模式进主菜单（此前只在皮肤面板里）
+                # v1.19.9：菜单显示正式模式名（编程/翻译/…）而非皮肤面具名（小码/…）
+                *[
+                    ("%s模式：%s" % (pet_extra.mode_display_name(m),
+                                   self._on_off(core.ai_mode == m)),
+                     (lambda md=m: core.set_mode_skin(
+                         "chat" if core.ai_mode == md else md)), True)
+                    for m in ("code", "translate", "writing", "rant",
+                              "kitchen", "sleep", "group")
+                ],
                 ("画礼物", open_draw, False),
                 ("礼物舱", open_gallery, False),
                 (focus_text, self._toggle_focus, True),
@@ -8632,6 +8915,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                           (prog["hidden_got"], prog["hidden"]))
             head.setWordWrap(True)
             outer.addWidget(head)
+            # v1.19.0：收集里程碑条（10/25/50/100/128 款称号）
+            ms = pet_extra.codex_milestones(prog)
+            nxt = pet_extra.milestone_next(prog)
+            _mtext = "收集里程碑：" + "　".join(
+                ("%s %s" % ("✓" if m["reached"] else "○", m["title"]))
+                for m in ms)
+            if nxt:
+                _mtext += "　·　下一档还差 %d 款" % nxt["remain"]
+            mile = QLabel(_mtext)
+            mile.setWordWrap(True)
+            outer.addWidget(mile)
             sa = QScrollArea(dlg)
             sa.setWidgetResizable(True)
             inner = QWidget(sa)
@@ -8672,6 +8966,66 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             codex_btn = QPushButton("皮肤图鉴（稀有度·设定·解锁）", page)
             codex_btn.clicked.connect(self._open_codex)
             root.addWidget(codex_btn)
+
+            # v1.19.2：人格面具皮肤区——名字取面具、预览取气泡色，换上即开对应模式
+            persona_tip = QLabel(
+                "人格面具皮肤（换上就打开对应模式 · 不计入图鉴）：", page)
+            persona_tip.setStyleSheet("color:#5B3A1E; font-size:12px;")
+            root.addWidget(persona_tip)
+            persona_holder = QWidget(page)
+            persona_holder.setMaximumWidth(330)   # 面板净宽约 340，别被网格撑出滚动区
+            pgrid = QGridLayout(persona_holder)
+            pgrid.setContentsMargins(2, 2, 2, 2)
+            pgrid.setSpacing(6)
+            pcols = 2   # 面具名带图标较宽，2 列才不会超出 380px 面板宽度
+            _mode_entries = pet_extra.mode_skin_entries()
+            # v1.19.6：初次构建也用互斥规则，和 _refresh_skin_selection 保持一致
+            _persona_on = (getattr(core, "ai_mode", "chat") != "chat"
+                           or bool(getattr(core, "search_mode", False))
+                           or bool(getattr(core, "_overlap_active", lambda: False)()))
+            for i, (_m, _pname, _mrgb) in enumerate(_mode_entries):
+                _mtint = pet_extra.persona_bubble_tint(_mrgb)
+                _mthumb = None
+                try:
+                    _mthumb = core._tinted(*_mtint, skinless=True)
+                except Exception:
+                    _mthumb = None
+                _is_on = _persona_on and pet_extra.mode_skin_is_active(
+                    _m, getattr(core, "ai_mode", "chat"),
+                    getattr(core, "search_mode", False),
+                    bool(getattr(core, "_overlap_active", lambda: False)()))
+                _text = ("✓ " if _is_on else "") + _pname
+                mb = QPushButton(_text, page)
+                mb.setProperty("skinMode", _m)
+                mb.setMinimumHeight(40)
+                mb.setToolTip("换上「%s」→ 打开%s" % (
+                    _pname, pet_extra.mode_persona(_m)["title"]))
+                if _mthumb is not None:
+                    try:
+                        t = _mthumb.copy()
+                        t.thumbnail((44, 30), Image.LANCZOS)
+                        from PyQt6.QtGui import QImage, QPixmap, QIcon
+                        qimg = QImage(t.tobytes("raw", "RGBA"),
+                                      t.width, t.height, t.width * 4,
+                                      QImage.Format.Format_RGBA8888).copy()
+                        mb.setIcon(QIcon(QPixmap.fromImage(qimg)))
+                        mb.setIconSize(QtCore.QSize(44, 30))
+                    except Exception:
+                        pass
+                mb.setStyleSheet(
+                    "QPushButton {"
+                    " background-color: #FFF0DF;"
+                    " border: 2px solid %s;"
+                    " border-radius: 10px; padding: 4px 2px;"
+                    " color: #5B3A1E; font-size: 12px;"
+                    "}" % ("#FF8C3B" if _is_on else "rgba(150,110,60,90)"))
+                mb.clicked.connect(
+                    lambda checked=False, md=_m:
+                        self._run_skin(lambda: core.set_mode_skin(md)))
+                pgrid.addWidget(mb, i // pcols, i % pcols)
+                self._buttons.append(mb)
+            root.addWidget(persona_holder)
+
             skin_grid_holder = QWidget(page)
             grid = QGridLayout(skin_grid_holder)
             root.addWidget(skin_grid_holder)
@@ -8686,8 +9040,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     thumb = core._tinted(*mult, skinless=True)
                 except Exception:
                     thumb = None
-                text = ("✓ " + name) if core.skin == name else name
+                text = ("✓ " + name) if (not _persona_on and core.skin == name) else name
                 b = QPushButton(text, page)
+                b.setProperty("skinColor", name)
                 b.setMinimumHeight(40)
                 b.setToolTip(name)
                 if thumb is not None:
@@ -8714,7 +9069,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "}")
                 b.clicked.connect(
                     lambda checked=False, n=name:
-                        self._run(lambda: core.set_skin(n), True))
+                        self._run_skin(lambda: core.set_skin(n)))
                 grid.addWidget(b, i // cols, i % cols)
                 self._buttons.append(b)
             row = (len(SKINS) + cols - 1) // cols
@@ -9936,6 +10291,50 @@ def _selftest_body():
     assert len(_codes) == len(SKINS)
     assert pet_extra.codex_progress(_codes)["total"] == len(SKINS)
     print("  v1.18.0 checks: 回忆杀 + 皮肤图鉴 OK")
+    # ---- v1.19.1 故障转移 + 里程碑 + 面具气泡色染色 ----
+    assert pet_extra.failover_checks()
+    assert pet_extra.milestone_checks()
+    assert pet_extra.persona_bubble_checks()
+    assert callable(ai_chat_failover)
+    assert CFG["ai_failover"] and CFG["persona_skin_enabled"]
+    # 气泡色与染色严格同源：学习绿的气泡 RGB 对应的倍率绿>红
+    _gt = pet_extra.persona_bubble_tint_for_mode("study")
+    assert _gt[1] > _gt[0]
+    assert pet_extra.persona_bubble_rgb("nostalgia") == (255, 215, 200)
+    print("  v1.19.1 checks: 故障转移 + 里程碑 + 面具气泡色 OK")
+    # ---- v1.19.2 模式皮肤：人格面具做成皮肤面板入口 ----
+    assert pet_extra.mode_skin_checks()
+    assert len(pet_extra.mode_skin_entries()) == 16
+    _skin0 = core.skin
+    assert core.set_mode_skin("study")
+    assert core.ai_mode == "study"
+    assert pet_extra.mode_skin_is_active("study", core.ai_mode, core.search_mode)
+    assert core.set_mode_skin("search")
+    assert core.ai_mode == "chat" and core.search_mode
+    assert pet_extra.mode_skin_is_active("search", core.ai_mode, core.search_mode)
+    assert core.set_mode_skin("nostalgia")
+    assert core.ai_mode == "nostalgia" and not core.search_mode
+    # v1.19.3：换上小叠 → 打开重叠、脱搜索，打勾优先给小叠
+    assert core.set_mode_skin("overlap")
+    assert core._overlap_active() and not core.search_mode
+    assert pet_extra.mode_skin_is_active(
+        "overlap", core.ai_mode, core.search_mode, core._overlap_active())
+    assert not pet_extra.mode_skin_is_active(
+        "nostalgia", core.ai_mode, core.search_mode, core._overlap_active())
+    assert pet_extra.mode_persona("overlap")["name"] == "小叠"
+    # 换回主模式皮肤应脱下小叠
+    assert core.set_mode_skin("chat")
+    assert not core._overlap_active()
+    # v1.19.4：7 个新模式皮肤——换上即切到对应 ai_mode，群聊顺带开
+    for _md, _nm, _rgb in pet_extra.mode_skin_entries()[9:]:
+        assert core.set_mode_skin(_md), "换不上模式皮肤: %s" % _md
+        assert core.ai_mode == _md, "换上「%s」应开 %s，实际 %s" % (_nm, _md, core.ai_mode)
+        assert pet_extra.mode_skin_is_active(_md, core.ai_mode, core.search_mode)
+        assert pet_extra.persona_bubble_rgb(core.ai_mode) == _rgb
+    assert core.group_chat_enabled, "小群皮肤应打开群聊开关"
+    assert not core.set_mode_skin("bogus")
+    assert core.skin == _skin0, "换模式皮肤不应改 self.skin"
+    print("  v1.19.4 checks: 7 个新聊天模式皮肤（含小群群聊）OK")
 
 
     # 辅导机读标记解析 + 危机词本地检测

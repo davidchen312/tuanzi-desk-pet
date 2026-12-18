@@ -24,7 +24,7 @@ set -euo pipefail
 
 APP_NAME="团子桌宠"
 BUNDLE_ID="com.deskcat.pet"
-APP_VERSION="1.18.0"
+APP_VERSION="2.6.0"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -92,7 +92,7 @@ info "4/6 PyInstaller 打包 .app"
 # -------------------------------------------------------------
 rm -rf build/pyi dist
 python -m PyInstaller \
-    --noconfirm --clean --windowed \
+    --noconfirm --windowed \
     --name "$APP_NAME" \
     --icon "$ROOT/build/app.icns" \
     --osx-bundle-identifier "$BUNDLE_ID" \

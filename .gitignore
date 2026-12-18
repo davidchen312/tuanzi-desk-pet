@@ -22,3 +22,6 @@ tools/mac_test_*.png
 # IDE / 编辑器
 .idea/
 .vscode/
+build_v240.log
+pet_mac_hook.py
+tools/verify_walk.py

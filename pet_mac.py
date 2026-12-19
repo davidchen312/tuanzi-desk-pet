@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.6.1"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -10118,6 +10118,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 ("总在最前：" + self._on_off(core.topmost),
                  win.toggle_top, True),
                 ("重置饱食度", win.do_reset, False),
+                # v2.6.1：检查更新拿到主 UI 面板（此前只在右键菜单）
+                ("检查更新", win.check_update, False),
                 ("关于", open_about, False),
                 ("退出", quit_app, False),
                 ("串门 →", lambda: self.stack.setCurrentIndex(1), True),

@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.7.0"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2065,6 +2065,7 @@ class PetCore:
             if ch.isalnum() or ch in "-_")[:12]
         self.gift_cabin = pet_gift.GiftCabin(DATA_DIR)
         self.net_peers = []
+        self.peer_homes = {}           # v2.7：串门收到的朋友小窝快照 {name: snap}
         self.guest = None              # 客猫状态
         self.away = None               # 出门状态
         self._visit_target = "邻居家"
@@ -4497,6 +4498,13 @@ class PetCore:
                             self.hint("收到朋友的小剧场「%s」" % sk["title"])
                     except Exception:
                         pass
+                elif m.get("t") == "home_snap":
+                    # v2.7 方向3：朋友秀小窝——存快照，串门页可看
+                    snap = m.get("snap")
+                    if isinstance(snap, dict) and snap.get("v") == 1:
+                        who = str(m.get("from") or snap.get("name") or "朋友")[:20]
+                        self.peer_homes[who] = snap
+                        self.hint("%s 秀了小窝！去串门页看看～" % who)
             except Exception:
                 continue
 
@@ -5851,7 +5859,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
         QCheckBox, QSpinBox, QTimeEdit, QGroupBox, QPushButton, QTextEdit,
         QStackedWidget, QGridLayout, QScrollArea, QFrame,
-        QTabWidget, QListWidget, QSlider)
+        QTabWidget, QListWidget, QListWidgetItem, QAbstractItemView, QSlider)
 
     app = QApplication(sys.argv)
     app.setApplicationName("团子桌宠")
@@ -6491,21 +6499,67 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             core.hint("已导入「%s」配色" % pre["name"])
 
         # ---------- 小剧场页 ----------
+        def _skit_modes(self):
+            """可选人格列表（mode, 显示名）。"""
+            try:
+                return [(m, pet_extra.mode_display_name(m))
+                        for m in pet_extra.MODE_SKIN_ORDER]
+            except Exception:
+                return [(m, m) for m in pet_extra.MODE_SKIN_ORDER]
+
         def _build_skit_tab(self):
             from PyQt6.QtWidgets import QInputDialog
             page = QWidget(self)
             lay = QVBoxLayout(page)
-            lay.addWidget(QLabel(
-                "小剧场脚本（JSON）：title / cast[人格mode] / topic / acts[{speaker,text}]", page))
+            lay.setContentsMargins(6, 6, 6, 6)
+            lay.addWidget(QLabel("小剧场 · 表单式编辑（不用写 JSON）：", page))
+
+            form = QFormLayout()
+            self.sk_title = QLineEdit("辩论赛", page)
+            self.sk_topic = QLineEdit("谁的瓜子香", page)
+            form.addRow("剧名", self.sk_title)
+            form.addRow("话题", self.sk_topic)
+            lay.addLayout(form)
+
+            # 参与人格：多选列表
+            lay.addWidget(QLabel("参与人格（Ctrl/Shift 多选）：", page))
+            self.sk_cast = QListWidget(page)
+            self.sk_cast.setSelectionMode(
+                QAbstractItemView.SelectionMode.MultiSelection)
+            self.sk_cast.setMaximumHeight(84)
+            modes = self._skit_modes()
+            for m, label in modes:
+                it = QListWidgetItem(label)
+                it.setData(Qt.ItemDataRole.UserRole, m)
+                self.sk_cast.addItem(it)
+            # 默认选中 rant / search
+            for i in range(self.sk_cast.count()):
+                it = self.sk_cast.item(i)
+                if it.data(Qt.ItemDataRole.UserRole) in ("rant", "search"):
+                    it.setSelected(True)
+            lay.addWidget(self.sk_cast)
+
+            # 幕列表
+            lay.addWidget(QLabel("每一幕（人格 + 台词）：", page))
+            self.sk_acts = QVBoxLayout()
+            lay.addLayout(self.sk_acts)
+            rowbtn = QHBoxLayout()
+            b_add = QPushButton("+ 加一幕", page)
+            b_add.clicked.connect(lambda checked=False: self._skit_add_act())
+            b_del = QPushButton("− 删最后一幕", page)
+            b_del.clicked.connect(lambda checked=False: self._skit_del_act())
+            rowbtn.addWidget(b_add); rowbtn.addWidget(b_del)
+            lay.addLayout(rowbtn)
+            self.s_act_rows = []
+            self._skit_add_act("rant", "我先说！")
+            self._skit_add_act("search", "查过了，是我。")
+
+            # 数据载体（表单同步到这里，保存/分享码逻辑不变）
             self.s_edit = QTextEdit(page)
-            self.s_edit.setPlainText(
-                '{"title":"辩论赛","cast":["rant","search"],'
-                '"topic":"谁的瓜子香","acts":['
-                '{"speaker":"rant","text":"我先说！"},'
-                '{"speaker":"search","text":"查过了，是我。"}]}')
-            self.s_edit.setMinimumHeight(150)
+            self.s_edit.setVisible(False)
             lay.addWidget(self.s_edit)
-            row = QHBoxLayout()
+
+            ops = QHBoxLayout()
             b_save = QPushButton("保存脚本", page)
             b_save.clicked.connect(self._save_skit)
             b_code = QPushButton("复制分享码", page)
@@ -6516,16 +6570,78 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             b_share.clicked.connect(self._share_skit)
             b_play = QPushButton("立即上演", page)
             b_play.clicked.connect(self._play_selected_skit)
-            row.addWidget(b_save); row.addWidget(b_code); row.addWidget(b_import)
-            row.addWidget(b_share); row.addWidget(b_play)
-            lay.addLayout(row)
+            for b in (b_save, b_code, b_import, b_share, b_play):
+                ops.addWidget(b)
+            lay.addLayout(ops)
             lay.addWidget(QLabel("已保存的小剧场（点「立即上演」或双击，也可在里世界右键上演）：", page))
             self.s_list = QListWidget(page)
-            self.s_list.setMaximumHeight(120)
+            self.s_list.setMaximumHeight(110)
             self.s_list.itemDoubleClicked.connect(self._play_selected_skit)
             lay.addWidget(self.s_list)
+            # 从选中剧本载入到表单
+            self.s_list.itemClicked.connect(self._skit_load_form)
             self._refresh_skit_list()
             return page
+
+        def _skit_add_act(self, speaker=None, text=""):
+            """加一幕表单行。"""
+            row = QHBoxLayout()
+            cb = QComboBox(self)
+            modes = self._skit_modes()
+            for m, label in modes:
+                cb.addItem(label, m)
+            if speaker:
+                idx = cb.findData(speaker)
+                if idx >= 0:
+                    cb.setCurrentIndex(idx)
+            ed = QLineEdit(text, self)
+            ed.setPlaceholderText("这一幕台词…")
+            row.addWidget(cb); row.addWidget(ed)
+            self.sk_acts.addLayout(row)
+            self.s_act_rows.append((cb, ed))
+
+        def _skit_del_act(self):
+            if not self.s_act_rows:
+                return
+            cb, ed = self.s_act_rows.pop()
+            self.sk_acts.removeWidget(cb); cb.deleteLater()
+            self.sk_acts.removeWidget(ed); ed.deleteLater()
+
+        def _skit_form_json(self):
+            """把表单内容同步成 JSON 写进 s_edit（保存/分享/上演共用）。"""
+            import json as _j
+            cast = [it.data(Qt.ItemDataRole.UserRole)
+                    for it in self.sk_cast.selectedItems()]
+            acts = []
+            for cb, ed in self.s_act_rows:
+                m = cb.currentData() or "chat"
+                t = (ed.text() or "").strip()
+                if t:
+                    acts.append({"speaker": m, "text": t[:120]})
+            sk = {"title": (self.sk_title.text() or "未命名小剧场").strip()[:24],
+                  "cast": cast or ["chat"],
+                  "topic": (self.sk_topic.text() or "").strip()[:40],
+                  "acts": acts}
+            self.s_edit.setPlainText(_j.dumps(sk, ensure_ascii=False))
+            return sk
+
+        def _skit_load_form(self, item):
+            """点已保存剧本 → 载入表单。"""
+            sk = next((s for s in pet_extra.load_skit_list(DATA_DIR)
+                       if s["title"] == item.text()), None)
+            if not sk:
+                return
+            self.sk_title.setText(sk["title"])
+            self.sk_topic.setText(sk.get("topic", ""))
+            # 选中 cast
+            for i in range(self.sk_cast.count()):
+                it = self.sk_cast.item(i)
+                it.setSelected(it.data(Qt.ItemDataRole.UserRole) in sk["cast"])
+            # 重建幕
+            while self.s_act_rows:
+                self._skit_del_act()
+            for a in sk["acts"]:
+                self._skit_add_act(a["speaker"], a["text"])
 
         def _refresh_skit_list(self):
             if not hasattr(self, "s_list"):
@@ -6535,6 +6651,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.s_list.addItem(s["title"])
 
         def _save_skit(self):
+            self._skit_form_json()   # v2.7：表单 → JSON
             try:
                 sk = pet_extra.skit_validate(self.s_edit.toPlainText())
             except ValueError as e:
@@ -6550,6 +6667,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             core.hint("小剧场「%s」已保存" % sk["title"])
 
         def _copy_skit_code(self):
+            self._skit_form_json()
             try:
                 sk = pet_extra.skit_validate(self.s_edit.toPlainText())
                 QApplication.clipboard().setText(pet_extra.skit_share_code(sk))
@@ -6566,8 +6684,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 sk = pet_extra.skit_import_code(code)
             except ValueError as e:
                 core.hint("导入失败：%s" % e); return
-            import json as _j
-            self.s_edit.setPlainText(_j.dumps(sk, ensure_ascii=False, indent=2))
+            # v2.7：导入后载入表单（不是写隐藏 JSON 框）
+            self.sk_title.setText(sk["title"])
+            self.sk_topic.setText(sk.get("topic", ""))
+            for i in range(self.sk_cast.count()):
+                it = self.sk_cast.item(i)
+                it.setSelected(it.data(Qt.ItemDataRole.UserRole) in sk["cast"])
+            while self.s_act_rows:
+                self._skit_del_act()
+            for a in sk["acts"]:
+                self._skit_add_act(a["speaker"], a["text"])
+            self._skit_form_json()
             core.hint("已导入「%s」，点保存入库" % sk["title"])
 
         def _share_to_room(self, code):
@@ -6599,6 +6726,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 core.hint("生成失败：%s" % e)
 
         def _share_skit(self):
+            self._skit_form_json()
             try:
                 sk = pet_extra.skit_validate(self.s_edit.toPlainText())
                 self._share_to_room(pet_extra.skit_share_code(sk))
@@ -6971,6 +7099,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.home_agents = []
             self.home_interactions = []
             self.home_tick = 0
+            # v2.8：四场景（大厅/卧室/厨房/院子）+ 渲染猫图散步
+            self.scene2 = "hall"
+            self.scene_ags = {s: [] for s in pet_extra.SCENES}
+            self.scene2_tick = 0
 
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._advance)
@@ -7007,14 +7139,46 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     else self.scene_name)
             return pet_extra.ow_scene_decorations(name)
 
+        def _scene_bg(self):
+            """v2.8：加载当前场景背景图（缓存）。"""
+            sc = getattr(self, "scene2", "hall")
+            if not hasattr(self, "_scene_bg_cache"):
+                self._scene_bg_cache = {}
+            if sc not in self._scene_bg_cache:
+                img = None
+                for p in pet_extra.scene_bg_candidates(sc, _resource_dir()):
+                    try:
+                        if os.path.exists(p):
+                            img = Image.open(p).convert("RGB")
+                            break
+                    except Exception:
+                        pass
+                self._scene_bg_cache[sc] = img
+            return self._scene_bg_cache[sc]
+
         def _redraw(self):
             if getattr(self, "view", "hall") == "home":
-                growth = pet_extra.growth_appearance(
-                    getattr(core, "bond", 0), getattr(core, "milestones", None))
-                img = pet_extra.compose_home_space(
-                    self.home_agents, self.home_interactions,
-                    tick=self.home_tick, scene=self.scene_name,
-                    growth=growth)
+                # v2.8：四场景背景 + 渲染猫图散步
+                try:
+                    bg = self._scene_bg()
+                    cat = load_cat_image()
+                    ags = self.scene_ags.get(getattr(self, "scene2", "hall"), [])
+                    img = pet_extra.compose_scene(
+                        bg, cat, ags, scene=getattr(self, "scene2", "hall"),
+                        tick=self.scene2_tick,
+                        interactions=self.home_interactions,
+                        ai_mode=getattr(self, "ai_mode", False))
+                except Exception:
+                    # 兜底：旧小窝渲染
+                    growth = pet_extra.growth_appearance(
+                        getattr(core, "bond", 0), getattr(core, "milestones", None))
+                    decor = pet_extra.home_space_decor(
+                        getattr(core, "bond", 0), getattr(core, "milestones", None),
+                        list((getattr(core, "custom_skins", None) or {}).keys()))
+                    img = pet_extra.compose_home_space(
+                        self.home_agents, self.home_interactions,
+                        tick=self.home_tick, scene=self.scene_name,
+                        growth=growth, decor=decor)
             else:
                 cur = self.history[-1][1] if self.history else ""
                 sc = self._scene()
@@ -7043,11 +7207,21 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.tick += 1
             # v2.4：小窝视图——推进团子走动/互动，不走大厅发言逻辑
             if getattr(self, "view", "hall") == "home":
-                # timer 2.6s 一步太慢：一次推进 3 帧，走动更自然
-                for _ in range(3):
-                    self.home_tick += 1
-                    self.home_interactions = pet_extra.home_space_step(
-                        self.home_agents, self.home_tick)
+                # v2.8.6：一次性构造所有场景（保证人格不重复）
+                if not any(self.scene_ags.values()):
+                    self.scene_ags = pet_extra.scene_agents_all(
+                        self.residents, rng=random.Random(7))
+                # 定期随机漫游：每 24 tick 交换两个场景的人格（位置不变）
+                if self.scene2_tick % 24 == 0 and self.scene2_tick > 0:
+                    pet_extra.scene_roam_swap(
+                        self.scene_ags, rng=random.Random(self.scene2_tick))
+                # 四场景散步/睡觉动画（timer 2.6s 推 8 帧）
+                for _ in range(8):
+                    self.scene2_tick += 1
+                    sc = getattr(self, "scene2", "hall")
+                    ags = self.scene_ags.get(sc) or []
+                    pet_extra.scene_step(
+                        ags, sc, tick=self.scene2_tick, rng=random.Random(self.scene2_tick))
                 self._redraw()
                 return
             # v2.0 第3期：小剧场逐幕播放（优先于常规发言）
@@ -7158,6 +7332,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_view = m.addAction(
                 "切回大厅聊天" if self.view == "home" else "切到小窝（走动互动）")
             act_view.triggered.connect(self._toggle_view)
+            sub_sc2 = m.addMenu("场景 · %s" % pet_extra.SCENE_NAMES.get(
+                getattr(self, "scene2", "hall"), "大厅"))
+            for _sid in pet_extra.SCENES:
+                _a = sub_sc2.addAction(pet_extra.SCENE_NAMES[_sid])
+                _a.triggered.connect(
+                    lambda checked=False, s=_sid: (
+                        self._set_scene2(s) if self.view == "home"
+                        else (setattr(self, "view", "home"), self._set_scene2(s))))
             # v2.0 第3期：上演小剧场（工坊保存的脚本）
             _skits = pet_extra.load_skit_list(DATA_DIR)
             if _skits:
@@ -7211,6 +7393,23 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._save_bonds()
             super().closeEvent(event)
 
+        def _set_scene2(self, name):
+            """v2.8：切换四场景（大厅/卧室/厨房/院子）。"""
+            if name not in pet_extra.SCENES:
+                return
+            self.scene2 = name
+            self.scene2_tick = 0
+            if not any(self.scene_ags.values()):
+                self.scene_ags = pet_extra.scene_agents_all(
+                    self.residents, rng=random.Random(7))
+            try:
+                core.hint("来到%s：团子们在散步%s" % (
+                    pet_extra.SCENE_NAMES[name],
+                    "，困了会爬上自己的床睡觉" if name == "bedroom" else ""))
+            except Exception:
+                pass
+            self._redraw()
+
         def _toggle_view(self):
             """在大厅聊天 / 小窝空间之间切换。"""
             self.view = "home" if self.view == "hall" else "hall"
@@ -7219,8 +7418,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     self.home_agents = pet_extra.home_space_agents(self.residents)
                 self.home_tick = 0
                 self.home_interactions = []
+                # v2.8：初始化四场景 agent
+                if not any(self.scene_ags.values()):
+                    self.scene_ags = pet_extra.scene_agents_all(
+                        self.residents, rng=random.Random(7))
                 try:
-                    core.hint("来到小窝：团子们在卧室/厨房/院子走动啦")
+                    core.hint("来到小窝：点顶部标签切换大厅/卧室/厨房/院子")
                 except Exception:
                     pass
             else:
@@ -7259,6 +7462,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             # v1.20.2：点标题栏的「本地/AI」标签即可切换
             try:
                 pos = e.position()
+                # v2.8.3：home 视图下场景导航优先——第5个按钮与「本地/AI」
+                # 命中区重叠，必须先判断场景，否则点拓展房间会切成 AI
+                if getattr(self, "view", "hall") == "home":
+                    sc_hit = pet_extra.scene_nav_hit(pos.x(), pos.y())
+                    if sc_hit:
+                        self._set_scene2(sc_hit)
+                        return
                 if pet_extra.otherworld_mode_btn_hit(pos.x(), pos.y()):
                     self._toggle_mode()
                     return
@@ -7266,6 +7476,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 if pet_extra.home_space_view_btn_hit(pos.x(), pos.y()):
                     self._toggle_view()
                     return
+                if getattr(self, "view", "hall") == "home":
+                    # v2.7 点猫互动（在四场景 agent 上）
+                    cur_ags = self.scene_ags.get(
+                        getattr(self, "scene2", "hall"), [])
+                    hi = pet_extra.home_space_hit_agent(
+                        cur_ags, pos.x(), pos.y())
+                    if hi is not None:
+                        a = cur_ags[hi]
+                        gain, line = pet_extra.home_space_interact(
+                            a, "pet", getattr(core, "bond", 0))
+                        core._bond_add(gain)
+                        core.hint(line + "（羁绊 +%d）" % gain)
+                        self._redraw()
+                        return
                 # v2.0 第3期：点今日事件的选项 → 应用好感并反馈
                 if self.event is not None:
                     ci = pet_extra.otherworld_event_choice_hit(
@@ -9992,6 +10216,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._build_buddies_page()
             self._build_bond_page()
             self._build_story_page()
+            self._build_map_page()
             self.stack.setCurrentIndex(min(idx, self.stack.count() - 1))
 
         def _finish_page(self, pidx, page):
@@ -10070,6 +10295,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 # v2.5：羁绊档案（等级/共同日记/回忆/成就）
                 ("羁绊档案 →", lambda: self.stack.setCurrentIndex(4), True),
                 ("我们的故事 →", lambda: self.stack.setCurrentIndex(5), True),
+                ("小窝地图 →", lambda: self.stack.setCurrentIndex(6), True),
                 ("心理辅导：" + self._on_off(core.ai_mode == "counsel"),
                  toggle_counsel, True),
                 ("学习模式：" + self._on_off(core.ai_mode == "study"),
@@ -10177,8 +10403,41 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 lbl = QLabel("（还没发现邻居…）", page)
                 grid.addWidget(lbl, r, 0, 1, 2)
                 r += 1
+            # v2.7 方向3：串门可见化——秀小窝 + 看朋友的小窝
+            self._add_btn(page, grid, r, 0, "秀我的小窝",
+                          self._share_home, False)
+            r += 1
+            peers_home = getattr(core, "peer_homes", {}) or {}
+            if peers_home:
+                for hi, (who, snap) in enumerate(list(peers_home.items())[:3]):
+                    txt = pet_extra.home_snapshot_view(snap).replace("\n", "  ")
+                    lbl = QLabel("%s" % txt[:120], page)
+                    lbl.setWordWrap(True)
+                    lbl.setStyleSheet("color:#6A5A46; font-size:11px;")
+                    grid.addWidget(lbl, r, 0, 1, 2)
+                    r += 1
+            else:
+                lbl = QLabel("（还没有朋友秀小窝，让朋友也升级到 v2.7 吧）", page)
+                grid.addWidget(lbl, r, 0, 1, 2)
+                r += 1
             self._add_back(page, grid, r)
             self._finish_page(1, page)
+
+        def _share_home(self):
+            """v2.7：把我的小窝快照广播给暗号房间。"""
+            try:
+                snap = pet_extra.home_snapshot(
+                    getattr(core, "bond", 0),
+                    getattr(core, "milestones", None),
+                    list((getattr(core, "custom_skins", None) or {}).keys()),
+                    core.name)
+                nm = getattr(core, "nm", None)
+                ok = bool(nm and nm.send_game(
+                    {"t": "home_snap", "snap": snap, "from": core.name}))
+                core.hint("小窝已秀给房间朋友～" if ok
+                          else "不在暗号房间里，先串门再秀")
+            except Exception:
+                core.hint("秀小窝失败")
 
         # ---------- v1.18.0 皮肤图鉴 ----------
         def _open_codex(self):
@@ -10681,6 +10940,58 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._story_page = max(0, self._story_page + delta)
             self.rebuild()
             self.stack.setCurrentIndex(5)
+
+        # ---------- v2.8.4：小窝地图页（缩略图 + 谁在哪清单） ----------
+        def _build_map_page(self):
+            page = QWidget(self)
+            root = QVBoxLayout(page)
+            root.setContentsMargins(6, 6, 6, 6)
+            root.setSpacing(5)
+            root.addWidget(QLabel(
+                "小窝地图 · 同一只团子在每个场景各有一只——颜色相近的是不同人格，不是分身：",
+                page))
+            # 收集各场景 agent（复用里世界窗口的缓存，没有则现算）
+            ow = getattr(self, "_map_ow", None)
+            by = None
+            if ow is not None and any((getattr(ow, "scene_ags", {}) or {}).values()):
+                by = getattr(ow, "scene_ags")
+            if not by:
+                by = pet_extra.scene_agents_all(
+                    pet_extra.otherworld_residents(), rng=random.Random(7))
+            # 缩略图
+            try:
+                mini = pet_extra.draw_scene_minimap(by, current="hall", width=560)
+                qimg = QImage(mini.tobytes("raw", "RGBA"), mini.width,
+                              mini.height, mini.width * 4,
+                              QImage.Format.Format_RGBA8888)
+                lbl = QLabel(page)
+                lbl.setPixmap(QPixmap.fromImage(qimg))
+                root.addWidget(lbl)
+            except Exception:
+                pass
+            # 名单（谁在哪）
+            roster = pet_extra.scene_roster(by)
+            for sc in pet_extra.SCENES:
+                rows = roster.get(sc, [])
+                head = QLabel("【%s】%d 只" % (
+                    pet_extra.SCENE_NAMES[sc], len(rows)), page)
+                head.setStyleSheet("color:#B8862A; font-weight:500;")
+                root.addWidget(head)
+                if rows:
+                    txt = "  ".join("%s:%s" % (r["name"], r["status"])
+                                    for r in rows)
+                    body = QLabel(txt, page)
+                    body.setWordWrap(True)
+                    body.setStyleSheet("color:#4A3A2A; font-size:11px;")
+                    root.addWidget(body)
+            b_back = QPushButton("← 返回首页", page)
+            b_back.setMinimumHeight(36)
+            b_back.clicked.connect(
+                lambda checked=False: self._run(
+                    lambda: self.stack.setCurrentIndex(0), True))
+            self._buttons.append(b_back)
+            root.addWidget(b_back)
+            self._finish_page(6, page)
 
         def _summon_partner(self, skin):
             """召唤一只指定皮肤的伙伴。"""
@@ -11881,6 +12192,19 @@ def _selftest_body():
     print("  v2.6-3 checks: 成长与四季 OK")
     assert pet_extra.story_check()
     print("  v2.6-4 checks: 我们的故事 OK")
+    assert pet_extra.home_space_play_check()
+    print("  v2.7-2 checks: 小窝可玩（互动/布置/避让）OK")
+    assert pet_extra.home_snapshot_check()
+    print("  v2.7-3 checks: 串门小窝快照 OK")
+    print("  v2.7-4 checks: 剧情包表单式编辑 OK")
+    assert pet_extra.scene_check()
+    print("  v2.8 checks: 五场景/贴地散步/爬床睡觉 OK")
+    assert pet_extra.scene_map_check()
+    print("  v2.8.4 checks: 小窝缩略图 OK")
+    assert pet_extra.scene_assignment_check()
+    print("  v2.8.5 checks: 全局场景分配（每只人格唯一位置）OK")
+    assert pet_extra.scene_roam_check()
+    print("  v2.8.6 checks: 随机漫游（不重复人格）OK")
     _res = pet_extra.otherworld_residents()
     _seats = pet_extra.otherworld_seats()
     _fake_avs = [Image.new("RGBA", (40, 40), (200, 180, 160, 255))

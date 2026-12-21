@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.5"
+APP_VERSION = "2.7.6"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -430,6 +430,16 @@ SKINS = {
     "荧光玫粉": (1.80, 0.55, 1.22),
     "荧光紫罗兰": (1.02, 0.73, 1.28),
     "荧光蓝紫": (0.30, 0.40, 1.95),
+
+    # v2.7.6：PANTONE CONNECT 常规色中与旧皮肤距离 > 0.20 的 8 款（大胆补色，不撞旧色）
+    "明黄": (1.58, 1.46, 0.00),
+    "草绿": (0.00, 1.05, 0.56),
+    "薄荷青": (0.00, 1.03, 1.07),
+    "工艺蓝": (0.00, 0.76, 1.33),
+    "墨黑": (0.00, 0.00, 0.00),
+    "柠檬黄": (1.58, 1.24, 0.03),
+    "奶油白": (1.57, 1.56, 1.62),
+    "泡泡糖粉": (1.44, 0.83, 1.22),
 
 }
 
@@ -6033,7 +6043,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         w.input.setFocus()
 
     # v1.20.5：伙伴的「衣橱」——独立换肤窗口，交互和主皮肤面板一致：
-    # 上半 128 款普通毛色（点它换 skin）、下半 16 款人格面具（点它换 mode）。
+    # 上半 151 款普通毛色（点它换 skin）、下半 16 款人格面具（点它换 mode）。
     partner_skin_wins = {}   # {id(pcore): PartnerSkinWindow}
 
     class PartnerSkinWindow(QWidget):
@@ -6068,7 +6078,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             ir.setSpacing(8)
 
             # ---- 上半：普通毛色（和主皮肤面板同一套 SKINS + _tinted 缩略图）----
-            h1 = QLabel("普通毛色（128 款）：")
+            h1 = QLabel("普通毛色（%d 款）：" % len(SKINS))
             h1.setStyleSheet("font-size:12px; font-weight:600; color:#5B3A1E;")
             ir.addWidget(h1)
             cg = QGridLayout()
@@ -12097,7 +12107,7 @@ def _selftest_body():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 143
+    assert len(SKINS) == 151
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -12726,7 +12736,7 @@ def _selftest_body():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 15 荧光 + 8 PANTONE)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")

@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.4"
+APP_VERSION = "2.7.5"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -7809,6 +7809,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._update_checker = None
             self._update_notified = False
             self._update_manual_result = None
+            # v2.7.5：一键更新窗口 / 下载状态（窗口用 self 持有，避免被 GC）
+            self._upd_win = None
+            self._update_dl_state = None
             if not self.companion:
                 try:
                     self._update_checker = pet_extra.UpdateChecker(
@@ -8452,15 +8455,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         # 而调用方是 PetWindow —— 运行时必然 AttributeError，
         # 意味着更新检查从来没真正跑起来过。现在放回正确的类。
         def _drain_update_check(self):
-            """每帧调用：后台线程查完新版本后，冒一次气泡提示。
-
-            只提示一次，避免每次 tick 重复打扰。
-            """
+            """每帧调用：后台线程查完新版本后，弹更新窗或冒气泡。"""
             manual = getattr(self, "_update_manual_result", None)
             if manual is not None:
                 self._update_manual_result = None
-                show, text = manual
-                if show and text:
+                show, text, plan = manual
+                if plan and plan.get("newer") and plan.get("asset"):
+                    self._open_update_window(plan)
+                elif show and text:
                     self.core.hint(text)
                 return
 
@@ -8473,16 +8475,136 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._update_notified = True
             newer = ck.latest_newer()
             if newer:
-                ver = newer.get("version", "")
-                self.core._chat_bubble("有新版本 %s 啦～去下载吧！" % ver,
+                plan = pet_extra.update_plan(APP_VERSION, newer)
+                self.core._chat_bubble("有新版本 %s 啦～" % plan["version"],
                                         secs=8.0)
-                self.core.hint("发现新版本 %s" % ver)
+                self.core.hint("发现新版本 %s" % plan["version"])
+                if plan.get("asset"):
+                    self._open_update_window(plan)
+
+        def _open_update_window(self, plan):
+            """v2.7.5：弹出置顶「发现新版本」窗，带下载 / 打开网页按钮。"""
+            try:
+                if self._upd_win is not None and self._upd_win.isVisible():
+                    self._upd_win.raise_()
+                    self._upd_win.activateWindow()
+                    return
+            except Exception:
+                pass
+            w = QWidget()
+            w.setWindowFlags(Qt.WindowType.Window
+                             | Qt.WindowType.WindowStaysOnTopHint)
+            w.setWindowTitle("团子 · 发现新版本")
+            lay = QVBoxLayout(w)
+            lay.setContentsMargins(18, 16, 18, 14)
+            size_mb = "%.1f MB" % (plan.get("size", 0) / 1048576.0)
+            info = QLabel("新版本 v%s 已发布\n安装包约 %s\n\n"
+                          "点「下载并安装」会把安装包存到 downloads/ 并校验，\n"
+                          "完成后自动打开安装器。" % (
+                              plan.get("version", ""), size_mb))
+            info.setWordWrap(True)
+            lay.addWidget(info)
+            prog = QLabel("")
+            lay.addWidget(prog)
+            row = QHBoxLayout()
+
+            def do_download():
+                self._start_download(plan, prog)
+
+            btn_dl = QPushButton("下载并安装")
+            btn_dl.clicked.connect(do_download)
+            row.addWidget(btn_dl)
+
+            def do_web():
+                import webbrowser
+                url = "https://github.com/%s/releases/latest" % pet_extra.REPO_MACOS
+                try:
+                    webbrowser.open(url)
+                except Exception:
+                    pass
+
+            btn_web = QPushButton("去发布页")
+            btn_web.clicked.connect(do_web)
+            row.addWidget(btn_web)
+
+            def do_close():
+                w.hide()
+
+            btn_close = QPushButton("稍后")
+            btn_close.clicked.connect(do_close)
+            row.addWidget(btn_close)
+            lay.addLayout(row)
+            self._upd_prog_label = prog
+            self._upd_dl_btn = btn_dl
+            self._upd_win = w
+            w.show()
+            w.raise_()
+
+        def _start_download(self, plan, prog_label):
+            """v2.7.5：后台下载安装包（UI 只写状态，进度由帧循环消费）。"""
+            asset = plan.get("asset")
+            if not asset:
+                return
+            if getattr(self, "_update_dl_state", None) == "downloading":
+                self.core.hint("正在下载中，请稍候～")
+                return
+            self._update_dl_state = "downloading"
+            try:
+                prog_label.setText("开始下载…")
+            except Exception:
+                pass
+            outdir = os.path.join(os.path.dirname(DATA_DIR), "downloads")
+
+            def progress(done, total):
+                pct = int(done * 100 / total) if total else 0
+                self._update_dl_state = ("progress", pct)
+
+            def work():
+                try:
+                    path, err = pet_extra.download_asset(
+                        asset, outdir, plan.get("digest", ""), progress)
+                    self._update_dl_state = ("done", path, err)
+                except Exception as e:
+                    self._update_dl_state = ("done", None, str(e))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def _drain_update_download(self):
+            """每帧消费下载状态，全部 UI 操作都在主线程完成。"""
+            st = getattr(self, "_update_dl_state", None)
+            if not isinstance(st, tuple) or st[0] != "done":
+                if isinstance(st, tuple) and st[0] == "progress":
+                    try:
+                        if self._upd_prog_label is not None:
+                            self._upd_prog_label.setText("下载中 %d%%" % st[1])
+                    except Exception:
+                        pass
+                return
+            self._update_dl_state = None
+            _, path, err = st
+            if err:
+                self.core.hint("更新下载失败：%s" % err)
+                try:
+                    if self._upd_prog_label is not None:
+                        self._upd_prog_label.setText("下载失败：" + err)
+                except Exception:
+                    pass
+                return
+            self.core.hint("更新已下载，正在打开安装器～")
+            try:
+                if self._upd_prog_label is not None:
+                    self._upd_prog_label.setText("已下载完成，正在打开安装器…")
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", path])
+                elif os.name == "nt":
+                    os.startfile(path)
+                else:
+                    subprocess.Popen(["xdg-open", path])
+            except Exception as e:
+                self.core.hint("打开安装器失败：%s" % e)
 
         def check_update(self):
-            """右键「检查更新…」：立刻查一次并把结果说出来。
-
-            伙伴窗口不查更新（只有主团子负责）。
-            """
+            """右键/面板「检查更新…」：查新版并弹出一键更新窗。"""
             if self.companion:
                 self.core.hint("伙伴不用更新，主人来就好～")
                 return
@@ -8496,13 +8618,19 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             def _work():
                 # 后台线程只做网络请求，结果写进实例属性；
-                # 真正的提示由主线程在下一帧读取（UI 只能在主线程碰）。
+                # 真正的 UI 由主线程在下一帧读取。
                 try:
                     res = pet_extra.fetch_latest_release(pet_extra.REPO_MACOS)
-                    show, text = pet_extra.update_notice(res, APP_VERSION)
+                    plan = pet_extra.update_plan(APP_VERSION, res)
+                    if res.get("ok"):
+                        text = ("发现新版本 v%s" % plan["version"]) if plan["newer"] \
+                            else "已经是最新版啦（%s）" % plan["version"]
+                    else:
+                        text = "检查更新失败：%s" % res.get("error", "未知原因")
+                    show = True
                 except Exception:
-                    show, text = True, "检查更新失败：连不上 GitHub"
-                self._update_manual_result = (show, text)
+                    show, text, plan = True, "检查更新失败：连不上 GitHub", None
+                self._update_manual_result = (show, text, plan)
 
             threading.Thread(target=_work, daemon=True).start()
 
@@ -8544,6 +8672,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.update_tray()
             # —— v1.11.0：消化后台更新检查的结果 ——
             self._drain_update_check()
+            # v2.7.5：消化后台下载状态（进度 / 完成 / 失败）
+            self._drain_update_download()
             self._sync_timer()
 
         def paintEvent(self, event):
@@ -12185,6 +12315,8 @@ def _selftest_body():
     assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"
     assert pet_extra.fluoro_check(SKINS)
     print("  v2.7.1 checks: 荧光专色 15 支 + 避让 OK")
+    assert pet_extra.update_checks(), "v2.7.5 更新计划自检失败"
+    print("  v2.7.5 checks: 一键更新下载计划 OK")
     print("  v2.0 checks: 数据层（关系网/自治/场景/人格卡/分享码/剧情包）OK")
     assert pet_extra.v2_storage_check(), "v2.1 工坊存储自检失败"
     print("  v2.1 checks: 工坊存储（人格卡/调色皮肤）OK")

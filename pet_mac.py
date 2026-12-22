@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.10"
+APP_VERSION = "2.7.11"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -432,6 +432,18 @@ SKINS = {
     "荧光蓝紫": (0.30, 0.40, 1.95),
     # v2.7.10：新「荧光蓝」替代色——电光正蓝（H≈224°），与天蓝/蓝紫均拉开
     "荧光蓝": (0.05, 0.55, 1.95),
+    # v2.7.11：网上霓虹/荧光色卡精选 10 支（RGB 按 HEX 原值换算倍率；
+    # 来源 rgb.wiki「Neon colors」、smart-color-ai「Neon Colors」、ysdaima 霓虹色卡）
+    "霓虹绿": (0.354, 1.624, 0.139),   # #39FF14 Neon Green
+    "霓虹粉": (1.584, 0.102, 1.667),   # #FF10F0 Neon Pink
+    "霓虹蓝": (0.193, 0.516, 1.771),   # #1F51FF Neon Blue
+    "霓虹黄": (1.286, 1.624, 0.028),   # #CFFF04 Neon Yellow
+    "电光紫": (1.186, 0.000, 1.771),   # #BF00FF Electric Purple
+    "电光蓝": (0.776, 1.586, 1.771),   # #7DF9FF Electric Blue
+    "荧光蓝青": (0.130, 1.554, 1.653),  # #15F4EE Fluorescent Blue
+    "查特酒绿": (0.789, 1.624, 0.000),  # #7FFF00 Chartreuse
+    "霓虹玫瑰": (1.584, 0.000, 0.889),  # #FF0080 Neon Rose
+    "激光柠檬": (1.578, 1.618, 0.236),  # #FEFE22 Laser Lemon
 
     # v2.7.6：PANTONE CONNECT 常规色中与旧皮肤距离 > 0.20 的 8 款（大胆补色，不撞旧色）
     "明黄": (1.58, 1.46, 0.00),
@@ -6127,7 +6139,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         w.input.setFocus()
 
     # v1.20.5：伙伴的「衣橱」——独立换肤窗口，交互和主皮肤面板一致：
-    # 上半 152 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
+    # 上半 162 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
     partner_skin_wins = {}   # {id(pcore): PartnerSkinWindow}
 
     class PartnerSkinWindow(QWidget):
@@ -12205,7 +12217,7 @@ def _selftest_body():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 152
+    assert len(SKINS) == 162
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -12422,7 +12434,7 @@ def _selftest_body():
     print("  v1.20.0 checks: 里世界人格大厅 OK")
     assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"
     assert pet_extra.fluoro_check(SKINS)
-    print("  v2.7.1 checks: 荧光专色 16 支 + 避让 OK")
+    print("  v2.7.1 checks: 荧光/霓虹 26 支 + 避让 OK")
     assert pet_extra.update_checks(), "v2.7.5 更新计划自检失败"
     print("  v2.7.5 checks: 一键更新下载计划 OK")
     print("  v2.0 checks: 数据层（关系网/自治/场景/人格卡/分享码/剧情包）OK")
@@ -12834,7 +12846,7 @@ def _selftest_body():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 16 荧光 + 8 PANTONE)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 16 荧光 + 8 PANTONE + 10 霓虹)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")

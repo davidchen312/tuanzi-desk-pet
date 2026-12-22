@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.6"
+APP_VERSION = "2.7.7"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2001,7 +2001,7 @@ class PetCore:
         if self.ai_mode not in ("chat", "counsel", "study", "social",
                                 "power", "local", "nostalgia",
                                 "code", "translate", "writing", "rant",
-                                "kitchen", "sleep", "group"):
+                                "kitchen", "sleep", "group", "weather"):
             self.ai_mode = "chat"
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
@@ -2016,6 +2016,9 @@ class PetCore:
         self.ai_key = str(ai_cfg.get("api_key", "") or "").strip()
         self.ai_model = str(ai_cfg.get("model", "") or CFG["ai_model"])
         self.ai_base_url = str(ai_cfg.get("base_url", "") or CFG["ai_base_url"])
+        # v2.7.7：天气预报模式的固定城市（设置里可改，默认北京）
+        self.weather_city = str(ai_cfg.get("weather_city", "")
+                                or pet_extra.WEATHER_DEFAULT_CITY)
         self.local_base_url = str(ai_cfg.get("local_base_url", "")
                                 or CFG["local_base_url"])
         self.local_model = str(ai_cfg.get("local_model", "")
@@ -3288,7 +3291,8 @@ class PetCore:
         """v1.7.4/v1.8.0：聊天模式体系支持 chat / counsel / study / social / power。"""
         if (mode not in ("chat", "counsel", "study", "social", "power",
                          "local", "nostalgia", "code", "translate",
-                         "writing", "rant", "kitchen", "sleep", "group")
+                         "writing", "rant", "kitchen", "sleep", "group",
+                         "weather")
                 and not pet_extra.is_custom_mode(mode)):
             mode = "chat"
         if mode == self.ai_mode:
@@ -3348,6 +3352,8 @@ class PetCore:
                 "kitchen": ("厨房模式开啦，报菜谱算配料", "放点盐，够了！"),
                 "sleep": ("哄睡模式开啦，慢慢来", "困了吧……晚安。"),
                 "group": ("多猫群聊开啦，伙伴们一起接话", "大家都来聊两句！"),
+                "weather": ("天气预报模式开啦，问天气我就去查实时数据",
+                            "今天这天气呀，听我报～"),
             }
             _h, _b = _hints[mode]
             self.hint(_h)
@@ -3375,7 +3381,7 @@ class PetCore:
         搜索是小书童面具：落到聊天模式并打开搜索开关，气泡走淡蓝同源色。
         不碰 self.skin，图鉴收集与手动皮肤都不受影响。
         """
-        if mode not in pet_extra.MODE_SKIN_ORDER:
+        if mode not in pet_extra.MODE_SKIN_ORDER and mode != "weather":
             return False
         if mode == "search":
             if self.ai_mode != "chat":
@@ -3751,6 +3757,14 @@ class PetCore:
                 system = pet_extra.mode_persona_system(_pm, system)
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
+            # v2.7.7：天气预报模式——只在问到天气时才联网查并注入实时播报
+            if (mode == "weather"
+                    and pet_extra.is_weather_question(user_text)):
+                _wctx = pet_extra.weather_context(
+                    getattr(self, "weather_city",
+                            pet_extra.WEATHER_DEFAULT_CITY))
+                if _wctx:
+                    messages.append({"role": "system", "content": _wctx})
             # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
             # 放在 _ai_status 之后、对话历史之前：让模型先看到
             # 「现在几点、什么心情」再看到「主人以前说过什么」。
@@ -4872,7 +4886,7 @@ class PetCore:
         ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
         if ai_mode not in ("chat", "counsel", "study", "social", "power",
                            "local", "nostalgia", "code", "translate", "writing",
-                           "rant", "kitchen", "sleep", "group"):
+                           "rant", "kitchen", "sleep", "group", "weather"):
             ai_mode = self.ai_mode
         if ai_mode != self.ai_mode:
             self.ai_mode = ai_mode
@@ -6212,7 +6226,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             pc.ai_mode = mode if mode in (
                 "chat", "counsel", "study", "social", "power", "local",
                 "nostalgia", "code", "translate", "writing", "rant",
-                "kitchen", "sleep", "group") else "chat"
+                "kitchen", "sleep", "group", "weather") else "chat"
             pc.name = pet_extra.partner_mask_name(mode)
             pc.state["name"] = pc.name
             pc.state["ai_mode"] = pc.ai_mode
@@ -8273,6 +8287,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             local_model_edit = QLineEdit(self.core.local_model)
             local_model_edit.setPlaceholderText("qwen2.5:3b")
             ai_form.addRow("本地模型名", local_model_edit)
+            # v2.7.7：天气预报模式固定城市
+            weather_city_edit = QLineEdit(str(_ai_load_config().get(
+                "weather_city", "") or pet_extra.WEATHER_DEFAULT_CITY))
+            weather_city_edit.setPlaceholderText("如 北京（天气预报模式用）")
+            ai_form.addRow("天气城市", weather_city_edit)
             outer.addWidget(ai_group)
 
             # v1.14.0：语音朗读
@@ -8420,6 +8439,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 # v1.19.0：故障转移 / 面具联动换肤开关（运行时生效）
                 CFG["ai_failover"] = failover_box.isChecked()
                 CFG["persona_skin_enabled"] = pskin_box.isChecked()
+                # v2.7.7：保存天气城市并即时生效
+                _wcity = (weather_city_edit.text().strip()
+                          or pet_extra.WEATHER_DEFAULT_CITY)
+                _wcfg = _ai_load_config()
+                if _wcfg.get("weather_city", "") != _wcity:
+                    _wcfg["weather_city"] = _wcity
+                    _ai_save_config(_wcfg)
+                self.core.weather_city = _wcity
                 # 暗号房间：变了才重连，留空则退出
                 room = "".join(
                     ch for ch in room_edit.text().strip().upper()
@@ -10478,7 +10505,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                      (lambda md=m: core.set_mode_skin(
                          "chat" if core.ai_mode == md else md)), True)
                     for m in ("code", "translate", "writing", "rant",
-                              "kitchen", "sleep", "group")
+                              "kitchen", "sleep", "group", "weather")
                 ],
                 ("画礼物", open_draw, False),
                 ("礼物舱", open_gallery, False),

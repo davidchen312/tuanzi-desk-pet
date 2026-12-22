@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.11"
+APP_VERSION = "2.7.12"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2074,6 +2074,9 @@ class PetCore:
         self.auto_walk = self._safe_bool(
             self.state.get("auto_walk", CFG["auto_walk"]),
             bool(CFG["auto_walk"]))
+        # v2.7.12：系统模式（儿童 / 青年 / 心理疾病 / 老年）
+        self.life_mode = pet_extra.normalize_life_mode(
+            self.state.get("life_mode", "youth"))
         self.eco_mode = self._safe_bool(
             self.state.get("eco_mode", CFG["eco_mode"]),
             bool(CFG["eco_mode"]))
@@ -2261,6 +2264,7 @@ class PetCore:
         self.state["water_interval_min"] = self.water_interval_min
         self.state["click_through"] = self.click_through
         self.state["auto_walk"] = self.auto_walk
+        self.state["life_mode"] = self.life_mode
         self.state["eco_mode"] = self.eco_mode
         # v1.5：AI 模式 / 串门设置（旧存档没有就用默认值补上）
         self.state["ai_mode"] = self.ai_mode
@@ -2557,6 +2561,7 @@ class PetCore:
                 "water_interval_min": int(self.water_interval_min),
                 "click_through": bool(self.click_through),
                 "auto_walk": bool(self.auto_walk),
+                "life_mode": self.life_mode,
                 "eco_mode": bool(self.eco_mode),
                 # v1.5：AI 模式 / 礼物 / 串门
                 "ai_mode": self.ai_mode,
@@ -2876,7 +2881,7 @@ class PetCore:
         self.last_interact = time.time()
         self._bump_stat("checkins")
         self.floats.append(["小鱼干 +%d" % gain, 0.0])
-        if streak > 1:
+        if streak > 1 and pet_extra.life_mode_allows(self.life_mode, "streak"):
             self.hint("连续签到 %d 天！小鱼干 +%d" % (streak, gain))
         else:
             self.hint("签到成功！小鱼干 +%d" % gain)
@@ -3261,6 +3266,11 @@ class PetCore:
         if remind is not None:
             self._chat_log("团子：" + remind)
             self._chat_bubble(remind)
+            return
+        if not pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+            _locked = pet_extra.life_mode_notice(self.life_mode, "联网聊天")
+            self._chat_log("团子：" + _locked + "，先陪你玩会儿吧～")
+            self._chat_bubble(_locked)
             return
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
@@ -4132,6 +4142,9 @@ class PetCore:
         if not code:
             self.hint("没有填暗号哦")
             return False
+        if not pet_extra.life_mode_allows(self.life_mode, "net_room"):
+            self.hint(pet_extra.life_mode_notice(self.life_mode, "串门"))
+            return False
         if not self.nm:
             self.hint("伙伴不参加联机房间")
             return False
@@ -4406,6 +4419,9 @@ class PetCore:
                          daemon=True).start()
 
     def set_night_mode(self, enabled: bool):
+        if enabled and not pet_extra.life_mode_allows(self.life_mode, "night_stay"):
+            self.hint(pet_extra.life_mode_notice(self.life_mode, "夜间熬夜"))
+            return
         self.night_mode = bool(enabled)
         if not self.night_mode:
             self.wake()
@@ -4421,6 +4437,9 @@ class PetCore:
         return max(0, int(math.ceil(self.focus_end - time.time())))
 
     def start_focus(self, minutes: int) -> bool:
+        if not pet_extra.life_mode_allows(self.life_mode, "focus"):
+            self.hint(pet_extra.life_mode_notice(self.life_mode, "专注计时"))
+            return False
         try:
             minutes = int(minutes)
         except Exception:
@@ -4945,6 +4964,15 @@ class PetCore:
                 self.walk_next = time.time() + random.uniform(
                     CFG["walk_gap_min"], CFG["walk_gap_max"])
             changed = True
+
+        life_mode = pet_extra.normalize_life_mode(
+            values.get("life_mode", self.life_mode))
+        if life_mode != self.life_mode:
+            self.life_mode = life_mode
+            self.state["life_mode"] = life_mode
+            changed = True
+            self.hint("%s：%s" % (pet_extra.life_mode_label(life_mode),
+                                 pet_extra.life_mode_desc(life_mode)))
 
         eco_mode = self._safe_bool(
             values.get("eco_mode", self.eco_mode), self.eco_mode)
@@ -8277,6 +8305,22 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             water_form.addRow("提醒时段", water_row)
             outer.addWidget(water_group)
 
+            life_group = QGroupBox("系统模式（决定开放哪些功能）")
+            life_form = QFormLayout(life_group)
+            life_box = QComboBox()
+            for _m in pet_extra.LIFE_MODE_ORDER:
+                life_box.addItem(pet_extra.life_mode_label(_m), _m)
+            life_box.setCurrentIndex(max(0, pet_extra.LIFE_MODE_ORDER.index(
+                pet_extra.normalize_life_mode(self.core.life_mode))))
+            life_desc = QLabel(pet_extra.life_mode_desc(life_box.currentData()))
+            life_desc.setWordWrap(True)
+            life_form.addRow("模式", life_box)
+            life_form.addRow(life_desc)
+            life_box.currentIndexChanged.connect(
+                lambda _i: life_desc.setText(
+                    pet_extra.life_mode_desc(life_box.currentData())))
+            outer.addWidget(life_group)
+
             misc_group = QGroupBox("互动与省电")
             misc_form = QFormLayout(misc_group)
             click_check = QCheckBox("透明区域点击穿透")
@@ -8472,6 +8516,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "water_end": water_end_edit.time().toString("HH:mm"),
                     "click_through": click_check.isChecked(),
                     "auto_walk": walk_check.isChecked(),
+                    "life_mode": life_box.currentData(),
                     "eco_mode": eco_check.isChecked(),
                     "ai_mode": mode_box.currentData(),
                     "overlap_mode": overlap_box.currentData(),
@@ -8547,6 +8592,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
         def _apply_settings_values(self, values):
             self.core.apply_settings(values)
+            if partners is not None and "auto_walk" in values:
+                partners.set_auto_walk(self.core.auto_walk)
             if chat is not None:
                 chat.setWindowTitle(self.core.chat_title())
             self._sync_click_through(force=True)
@@ -8931,8 +8978,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.core.start_walk(manual=True)
             self.update_tray()
 
+        def set_life_mode(self, mode):
+            self._apply_settings_values({"life_mode": mode})
+
         def toggle_auto_walk(self):
             self.core.set_auto_walk(not self.core.auto_walk)
+            if partners is not None:
+                partners.set_auto_walk(self.core.auto_walk)
             self.update_tray()
 
         def toggle_click_through(self):
@@ -9323,10 +9375,23 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 header = QAction(head, m)
                 header.setEnabled(False)
                 m.addAction(header)
-                meta = QAction("小鱼干 ×%d · 连续签到 %d 天" % (
-                    int(self.core.snacks), int(self.core.checkin_streak)), m)
+                _streak = (" · 连续签到 %d 天" % int(self.core.checkin_streak)
+                           if pet_extra.life_mode_allows(
+                               self.core.life_mode, "streak") else "")
+                meta = QAction("小鱼干 ×%d%s" % (
+                    int(self.core.snacks), _streak), m)
                 meta.setEnabled(False)
                 m.addAction(meta)
+                _life_menu = m.addMenu("系统模式 · %s" % (
+                    pet_extra.life_mode_label(self.core.life_mode)))
+                for _m in pet_extra.LIFE_MODE_ORDER:
+                    _act = QAction(pet_extra.life_mode_label(_m), _life_menu)
+                    _act.setCheckable(True)
+                    _act.setChecked(self.core.life_mode == _m)
+                    _act.setToolTip(pet_extra.life_mode_desc(_m))
+                    _act.triggered.connect(
+                        lambda checked=False, mm=_m: self.set_life_mode(mm))
+                    _life_menu.addAction(_act)
                 m.addSeparator()
 
             if self.core.away:
@@ -9373,6 +9438,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             # v1.20.0 里世界：16 个人格面具的大厅
             act_otherworld = QAction("里世界（人格大厅）", m)
+            act_otherworld.setEnabled(pet_extra.life_mode_allows(
+                self.core.life_mode, "otherworld"))
             act_otherworld.triggered.connect(lambda: open_otherworld())
             m.addAction(act_otherworld)
 
@@ -9590,8 +9657,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 mood_info = QAction("心情：%s" % self.core.mood, m)
                 mood_info.setEnabled(False)
                 m.addAction(mood_info)
-                snack_info = QAction("小鱼干：×%d · 连续签到 %d 天" % (
-                    int(self.core.snacks), int(self.core.checkin_streak)), m)
+                _snack_streak = (" · 连续签到 %d 天" % int(
+                    self.core.checkin_streak)
+                    if pet_extra.life_mode_allows(
+                        self.core.life_mode, "streak") else "")
+                snack_info = QAction("小鱼干：×%d%s" % (
+                    int(self.core.snacks), _snack_streak), m)
                 snack_info.setEnabled(False)
                 m.addAction(snack_info)
                 m.addSeparator()
@@ -9991,6 +10062,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     except Exception:
                         pass
                 pcore.muted = True        # 伙伴不响，省得几只一起叫
+                # v2.7.12：伙伴散步跟着主团子的自动散步开关，不读自己的旧存档
+                pcore.auto_walk = pet_extra.partner_walk_allowed(
+                    getattr(self.host.core, "auto_walk", True))
+                if not pcore.auto_walk:
+                    pcore.stop_walk(schedule_next=False)
                 pwin = PetWindow(pcore, companion=True,
                                  uitest=self.host.uitest)
                 pwin.setWindowTitle("团子伙伴 · %s" % name)
@@ -10190,6 +10266,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pass
             return ""
+
+        # ---------- v2.7.12：散步开关同步 ----------
+        def set_auto_walk(self, enabled: bool):
+            """主团子的自动散步开关一变，所有伙伴立刻跟着停/走。"""
+            allow = pet_extra.partner_walk_allowed(enabled)
+            for pcore in self.cores.values():
+                try:
+                    pcore.set_auto_walk(allow)
+                except Exception:
+                    pass
 
         # ---------- 管理 ----------
         def count(self) -> int:
@@ -12907,8 +12993,16 @@ def _selftest_body():
     assert _pc.first_run is True            # 独立存档 → 全新
     _pc.skin = "薄荷"
     _pc.render()                             # 渲染得动
-    # 上限：v1.11.0 从 5 提到 8
-    assert pet_extra.MAX_PARTNERS == 10
+    # 上限：v1.11.0 从 5 提到 8，v2.7.12 提到 16
+    assert pet_extra.MAX_PARTNERS == 16
+    assert pet_extra.life_mode_checks()
+    _lm0 = core.life_mode
+    assert core.apply_settings({"life_mode": "child"})
+    assert core.life_mode == "child"
+    assert not pet_extra.life_mode_allows(core.life_mode, "ai_chat")
+    assert core.apply_settings({"life_mode": _lm0})
+    assert core.life_mode == _lm0
+    print("  v2.7.12 checks: 系统模式 + 伙伴散步联动 OK")
     # 伙伴用紧凑窗口（省掉大气泡的 120px 预留），8 只才能排下两行
     assert _pc.win_h < 388, "伙伴窗口应比主团子矮"
     assert _pc.win_h >= 300, "伙伴窗口要留够气泡空间"

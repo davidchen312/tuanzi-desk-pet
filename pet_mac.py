@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.7"
+APP_VERSION = "2.7.8"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -877,6 +877,59 @@ _OVERLAP_LABEL = {"search": "联网搜索", "study": "学习",
                   "social": "社交", "counsel": "心理辅导"}
 
 
+def _read_http_json(resp):
+    """安全读取 HTTP JSON（v2.7.8）：兼容代理偶发的 gzip/deflate 压缩体。
+
+    某些代理会给 JSON 响应加 Content-Encoding: gzip/deflate，或把压缩头
+    与明文/裸 deflate 体错配，直接 json.loads(resp.read()) 会炸出
+    zlib.error: Error -3 while decompressing data: incorrect header check。
+    这里按头解压，失败时再试裸 deflate / 明文兜底。
+    """
+    import gzip
+    import zlib
+    raw = resp.read()
+    hdrs = getattr(resp, "headers", None) or {}
+    enc = str(hdrs.get("Content-Encoding") or "").lower()
+    if "gzip" in enc:
+        for _fn in (gzip.decompress,
+                    lambda b: zlib.decompress(b, -zlib.MAX_WBITS)):
+            try:
+                raw = _fn(raw)
+                break
+            except Exception:
+                continue
+        else:
+            try:
+                return json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                raise zlib.error("gzip 响应解压失败")
+    elif "deflate" in enc:
+        for _fn in (zlib.decompress,
+                    lambda b: zlib.decompress(b, -zlib.MAX_WBITS)):
+            try:
+                raw = _fn(raw)
+                break
+            except Exception:
+                continue
+        else:
+            try:
+                return json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                raise zlib.error("deflate 响应解压失败")
+    return json.loads(raw.decode("utf-8", "replace"))
+
+
+def _friendly_chat_error(e):
+    """把底层 zlib/解压异常翻译成人话，别把英文原文甩到聊天气泡。"""
+    import zlib
+    s = str(e)
+    low = s.lower()
+    if (isinstance(e, zlib.error) or "decompressing data" in low
+            or "incorrect header check" in low or "bad gzip" in low):
+        return "网络返回的内容解压失败（代理或链路抖动），稍后再说一句～"
+    return "错误:" + s[:120]
+
+
 def _net_error_text(e):
     """把 urllib 的异常翻译成人话。
 
@@ -907,6 +960,9 @@ def _net_error_text(e):
         return "连不上服务器（对方拒绝了连接）"
     if isinstance(e.reason, ssl.SSLError) or "SSL" in reason:
         return "加密握手失败（证书或代理有问题）"
+    if ("decompressing data" in reason.lower()
+            or "incorrect header check" in reason.lower()):
+        return "网络返回的内容解压失败（代理或链路抖动）"
     return "网络错误:" + (reason or "连不上 api.deepseek.com")[:60]
 
 
@@ -961,6 +1017,7 @@ def ai_chat(api_key, messages, model="deepseek-chat",
         "Content-Type": "application/json",
         "Authorization": "Bearer " + api_key,
         "Accept": "application/json",
+        "Accept-Encoding": "identity",   # v2.7.8：避免代理压缩体解压错配
     }
     if _is_claude:
         body.pop("temperature", None)
@@ -974,7 +1031,7 @@ def ai_chat(api_key, messages, model="deepseek-chat",
             with urllib.request.urlopen(
                     req, timeout=timeout,
                     context=ssl.create_default_context(cafile=certifi.where())) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                data = _read_http_json(resp)
             try:
                 _msg = data["choices"][0]["message"]
                 content = _msg.get("content") or ""
@@ -1021,7 +1078,16 @@ def ai_chat(api_key, messages, model="deepseek-chat",
                            "或者检查下网络/代理）"
                            % (last_err, retries + 1))
         except Exception as e:
-            return False, "错误:" + str(e)[:120]
+            # v2.7.8：代理错配压缩体时会抛 zlib.error，按瞬时故障重试
+            import zlib
+            if isinstance(e, zlib.error):
+                last_err = "网络返回的内容解压失败（代理或链路抖动）"
+                if attempt < retries:
+                    time.sleep(_retry_delay_for(retry_delay, attempt))
+                    continue
+                return False, ("%s（试了 %d 次都没通，稍后再说一句～）"
+                               % (last_err, retries + 1))
+            return False, _friendly_chat_error(e)
     return False, last_err or "未知网络错误"
 
 
@@ -1237,6 +1303,7 @@ def ai_chat_tooluse(api_key, messages, model="deepseek-chat",
             "Content-Type": "application/json",
             "Authorization": "Bearer " + api_key,
             "Accept": "application/json",
+            "Accept-Encoding": "identity",
         })
         last_err = ""
         msg = None
@@ -1246,15 +1313,16 @@ def ai_chat_tooluse(api_key, messages, model="deepseek-chat",
                         req, timeout=timeout,
                         context=ssl.create_default_context(
                             cafile=certifi.where())) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
+                    data = _read_http_json(resp)
                 msg = data["choices"][0]["message"]
                 break
             except urllib.error.HTTPError as e:
                 return False, "HTTP %s %s" % (e.code, str(e.reason))[:80], actions
             except Exception as e:
                 # v1.11.0：和人话版错误文案 + 指数退避保持一致
+                # v2.7.8：解压错配不甩英文 zlib 原文
                 last_err = (_net_error_text(e) if isinstance(
-                    e, urllib.error.URLError) else "网络错误:" + str(e)[:80])
+                    e, urllib.error.URLError) else _friendly_chat_error(e))
                 if attempt < retries:
                     time.sleep(_retry_delay_for(retry_delay, attempt))
                     continue
@@ -3851,7 +3919,7 @@ class PetCore:
                                         timeout=CFG["ai_timeout"],
                                         web_search=_ds_search)
         except Exception as e:
-            ok, reply, actions = False, "错误:" + str(e)[:120], []
+            ok, reply, actions = False, _friendly_chat_error(e), []
         self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
 
     def _group_drain(self):
@@ -6057,7 +6125,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         w.input.setFocus()
 
     # v1.20.5：伙伴的「衣橱」——独立换肤窗口，交互和主皮肤面板一致：
-    # 上半 151 款普通毛色（点它换 skin）、下半 16 款人格面具（点它换 mode）。
+    # 上半 151 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
     partner_skin_wins = {}   # {id(pcore): PartnerSkinWindow}
 
     class PartnerSkinWindow(QWidget):
@@ -6219,7 +6287,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
         def _change(self, mode):
             """换人格面具：改 mode（口吻+染色实时跟随）+ 名字 + 标题。"""
-            if mode not in pet_extra.MODE_SKIN_ORDER:
+            if mode not in pet_extra.MODE_SKIN_UI_ORDER:
                 return
             pc = self.pcore
             pc.partner_mode = mode
@@ -9197,7 +9265,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 m.addAction(act_pwalk)
                 # v1.20.1：人格面具伙伴多一个「对应模式聊天」入口
                 _pmode = getattr(self.core, "partner_mode", "")
-                if _pmode in pet_extra.MODE_SKIN_ORDER:
+                if _pmode in pet_extra.MODE_SKIN_UI_ORDER:
                     _chat_label = "和%s聊（%s）" % (
                         self.core.name, pet_extra.mode_display_name(_pmode))
                     act_pchat = QAction(_chat_label, m)
@@ -12308,7 +12376,7 @@ def _selftest_body():
     print("  v1.19.1 checks: 故障转移 + 里程碑 + 面具气泡色 OK")
     # ---- v1.19.2 模式皮肤：人格面具做成皮肤面板入口 ----
     assert pet_extra.mode_skin_checks()
-    assert len(pet_extra.mode_skin_entries()) == 16
+    assert len(pet_extra.mode_skin_entries()) == 17
     _skin0 = core.skin
     assert core.set_mode_skin("study")
     assert core.ai_mode == "study"
@@ -12405,7 +12473,7 @@ def _selftest_body():
     print("  v1.20.9 checks: 里世界真实猫渲染图 OK")
     # ---- v1.20.1 伙伴人格面具皮肤 + 专属模式聊天 ----
     assert pet_extra.partner_mask_checks()
-    assert len(pet_extra.partner_mask_entries()) == 16
+    assert len(pet_extra.partner_mask_entries()) == 17
     print("  v1.20.1 checks: 伙伴人格面具皮肤 + 专属模式聊天 OK")
 
     # ---- v1.20.2 里世界模式切换按钮 ----
@@ -12878,6 +12946,24 @@ def _selftest_body():
     _d2 = _retry_delay_for(1.2, 2)
     assert _d2 > _d0 * 2, "重试退避应该是指数增长"
     print("  v1.11.0 checks: AI search budget / empty reply / net errors OK")
+    # v2.7.8：代理压缩体错配不得把 zlib 英文原文甩进聊天气泡
+    import gzip as _gz
+    import zlib as _zl
+    assert "解压失败" in _friendly_chat_error(
+        _zl.error("Error -3 while decompressing data: incorrect header check"))
+    assert "incorrect header check" not in _friendly_chat_error(
+        _zl.error("Error -3 while decompressing data: incorrect header check"))
+    class _GzipResp:
+        headers = {"Content-Encoding": "gzip"}
+        def read(self):
+            return _gz.compress(json.dumps({"ok": 1}).encode("utf-8"))
+    assert _read_http_json(_GzipResp()) == {"ok": 1}, "gzip JSON 应能读出"
+    class _MismatchResp:
+        headers = {"Content-Encoding": "gzip"}
+        def read(self):
+            return json.dumps({"ok": 2}).encode("utf-8")   # 头标 gzip 实为明文
+    assert _read_http_json(_MismatchResp()) == {"ok": 2}, "压缩头错配应兜底明文"
+    print("  v2.7.8 checks: 压缩体错配 / 解压报错人话 OK")
 
     # —— v1.12.0：回声（长期记忆）——
     import time as _t

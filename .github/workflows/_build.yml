@@ -91,6 +91,15 @@ jobs:
           python3 -m pip install -q pillow PyQt6 paho-mqtt certifi pyyaml
           python3 pet_mac.py --selftest
 
+      - name: 校验双端共享逻辑对齐
+        run: |
+          # pet_extra.py 两端各一份，纯逻辑必须一致。拉取 Win 仓的那份比对，
+          # 防止「改一端忘一端」（历史上出过 Win 漏函数导致崩溃的事故）。
+          # 网络抖动拉不到时只警告，不误伤构建；逻辑漂移则 exit 1 拦住。
+          python3 tools/check_parity.py \
+            --peer-repo davidchen312/tuanzi-desktop-pet \
+            --local pet_extra.py --peer-fail-open
+
       - name: 校验工作流文件
         run: |
           # 工作流出错的症状是「运行 0 个 job 就失败」，

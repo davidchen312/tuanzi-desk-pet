@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.9"
+APP_VERSION = "2.7.10"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -414,8 +414,8 @@ SKINS = {
     "霁蓝": (0.14, 0.50, 1.22),
     "石榴紫": (0.66, 0.14, 0.98),
 
-    # v2.7.1：PANTONE 荧光专色 801–814（14 支，高饱和高亮，独占荧光区间）
-    "荧光蓝": (0.00, 1.20, 1.60),
+    # v2.7.1：PANTONE 荧光专色 801–814（16 支，高饱和高亮，独占荧光区间）
+    "荧光天蓝": (0.00, 1.20, 1.60),   # v2.7.10：原「荧光蓝」更名，偏青亮天蓝
     "荧光绿": (0.52, 1.68, 0.34),
     "荧光黄": (1.95, 1.80, 0.15),
     "荧光橙": (1.95, 1.28, 0.34),
@@ -430,6 +430,8 @@ SKINS = {
     "荧光玫粉": (1.80, 0.55, 1.22),
     "荧光紫罗兰": (1.02, 0.73, 1.28),
     "荧光蓝紫": (0.30, 0.40, 1.95),
+    # v2.7.10：新「荧光蓝」替代色——电光正蓝（H≈224°），与天蓝/蓝紫均拉开
+    "荧光蓝": (0.05, 0.55, 1.95),
 
     # v2.7.6：PANTONE CONNECT 常规色中与旧皮肤距离 > 0.20 的 8 款（大胆补色，不撞旧色）
     "明黄": (1.58, 1.46, 0.00),
@@ -6125,7 +6127,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         w.input.setFocus()
 
     # v1.20.5：伙伴的「衣橱」——独立换肤窗口，交互和主皮肤面板一致：
-    # 上半 151 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
+    # 上半 152 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
     partner_skin_wins = {}   # {id(pcore): PartnerSkinWindow}
 
     class PartnerSkinWindow(QWidget):
@@ -12203,7 +12205,7 @@ def _selftest_body():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 151
+    assert len(SKINS) == 152
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -12420,7 +12422,7 @@ def _selftest_body():
     print("  v1.20.0 checks: 里世界人格大厅 OK")
     assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"
     assert pet_extra.fluoro_check(SKINS)
-    print("  v2.7.1 checks: 荧光专色 15 支 + 避让 OK")
+    print("  v2.7.1 checks: 荧光专色 16 支 + 避让 OK")
     assert pet_extra.update_checks(), "v2.7.5 更新计划自检失败"
     print("  v2.7.5 checks: 一键更新下载计划 OK")
     print("  v2.0 checks: 数据层（关系网/自治/场景/人格卡/分享码/剧情包）OK")
@@ -12832,7 +12834,7 @@ def _selftest_body():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 15 荧光 + 8 PANTONE)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 16 荧光 + 8 PANTONE)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")

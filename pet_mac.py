@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.8"
+APP_VERSION = "2.7.9"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -745,9 +745,9 @@ def load_cat_image() -> Image.Image:
 def ow_avatar_images(residents):
     """v1.20.9：里世界居民头像——按各自气泡色给真实猫图染色。
 
-    一张原图（assets/cat.png）按 16 个 mode 的气泡色各染一张，等比缩略图由
+    一张原图（assets/cat.png）按 17 个 mode 的气泡色各染一张，等比缩略图由
     compose_otherworld 负责。返回与 residents 等长的 RGBA Image 列表。
-    不走 PetCore.base，避免受主猫当前皮肤/自制皮肤影响，16 只统一原猫形象。
+    不走 PetCore.base，避免受主猫当前皮肤/自制皮肤影响，17 只统一原猫形象。
     """
     out = []
     try:
@@ -6455,7 +6455,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 cards.append(card)
             pet_extra.save_custom_personas(DATA_DIR, cards)
             self._refresh_persona_list()
-            core.hint("「%s」已存进里世界（第 17 位起）" % card["name"])
+            core.hint("「%s」已存进里世界（第 %d 位起）" % (
+                card["name"], len(pet_extra.otherworld_residents()) + 1))
 
         def _refresh_persona_list(self):
             self.p_list.clear()
@@ -7179,10 +7180,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setWindowTitle(pet_extra.OTHERWORLD_TITLE)
             self.setFixedSize(pet_extra.OW_W, pet_extra.OW_H)
 
-            # v2.0 第2期：16 内置 + 自定义人格客座（工坊里保存的）
+            # v2.0 第2期：17 内置（含小晴）+ 自定义人格客座（工坊里保存的）
             self.residents = pet_extra.otherworld_residents_with_custom(DATA_DIR)
             self.seats = pet_extra.otherworld_seats_extended(len(self.residents))
-            # v1.20.9：16 位居民的真实猫渲染图（按各自气泡色染色），缓存复用
+            # v1.20.9：17 位居民的真实猫渲染图（按各自气泡色染色），缓存复用
             self.avatar_images = ow_avatar_images(self.residents)
             self.topic = pet_extra.OTHERWORLD_TOPICS[
                 random.randrange(len(pet_extra.OTHERWORLD_TOPICS))]
@@ -12409,9 +12410,9 @@ def _selftest_body():
     print("  v1.19.4 checks: 7 个新聊天模式皮肤（含小群群聊）OK")
     # ---- v1.20.0 里世界人格大厅 ----
     assert pet_extra.otherworld_checks()
-    assert len(pet_extra.otherworld_residents()) == 16
+    assert len(pet_extra.otherworld_residents()) == 17
     _ow_seats = pet_extra.otherworld_seats()
-    assert len(_ow_seats) == 16
+    assert len(_ow_seats) == 17
     _ow_img = pet_extra.compose_otherworld(
         pet_extra.otherworld_residents(), _ow_seats,
         speaker_idx=0, text="你们好呀", topic="今日闲聊")

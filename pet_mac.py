@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.12"
+APP_VERSION = "2.7.13"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -404,7 +404,7 @@ SKINS = {
     "赤缇": (0.38, 0.14, 0.18),
     # 第五批扩展（v1.18.0）：新增 10 款，HSV 分层避撞（与任意皮肤最小距离 ≥ 0.19）
     "雪青": (0.55, 0.70, 1.62),
-    "蜜柑": (1.52, 0.50, 0.12),
+    # v2.7.13：原「蜜柑」已换成「霓虹橙」，见 v2.7.13 霓虹区块
     "青梅": (0.52, 1.40, 0.58),
     "豆蔻绿": (0.25, 0.80, 0.21),
     "月白": (0.92, 1.18, 1.42),
@@ -444,6 +444,18 @@ SKINS = {
     "查特酒绿": (0.789, 1.624, 0.000),  # #7FFF00 Chartreuse
     "霓虹玫瑰": (1.584, 0.000, 0.889),  # #FF0080 Neon Rose
     "激光柠檬": (1.578, 1.618, 0.236),  # #FEFE22 Laser Lemon
+    # v2.7.13：原「蜜柑」换成霓虹橙，再补霓虹红等 9 支网页霓虹色
+    "霓虹橙": (1.584, 0.605, 0.215),   # #FF5F1F Neon Orange
+    "霓虹红": (1.584, 0.045, 0.403),   # #FF073A Neon Red
+    "春绿": (0.0, 1.624, 0.882),   # #00FF7F Spring Green
+    "霓虹薄荷": (0.795, 1.624, 1.417),   # #80FFCC Neon Mint
+    "霓虹珊瑚": (1.584, 0.433, 0.708),   # #FF4466 Neon Coral
+    "安全橙": (1.584, 0.771, 0.0),   # #FF7900 Safety Orange
+    "紫色闪电": (1.578, 0.497, 1.514),   # #FE4EDA Purple Lightning
+    "电光靛": (0.689, 0.0, 1.771),   # #6F00FF Electric Indigo
+    "热粉": (1.584, 0.669, 1.25),   # #FF69B4 Hot Pink
+    "惊粉": (1.565, 0.096, 1.333),   # #FC0FC0 Shocking Pink
+
 
     # v2.7.6：PANTONE CONNECT 常规色中与旧皮肤距离 > 0.20 的 8 款（大胆补色，不撞旧色）
     "明黄": (1.58, 1.46, 0.00),
@@ -6167,7 +6179,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         w.input.setFocus()
 
     # v1.20.5：伙伴的「衣橱」——独立换肤窗口，交互和主皮肤面板一致：
-    # 上半 162 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
+    # 上半 171 款普通毛色（点它换 skin）、下半 17 款人格面具（含小晴，点它换 mode）。
     partner_skin_wins = {}   # {id(pcore): PartnerSkinWindow}
 
     class PartnerSkinWindow(QWidget):
@@ -12303,7 +12315,7 @@ def _selftest_body():
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
-    assert len(SKINS) == 162
+    assert len(SKINS) == 171
     for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
         assert extra in SKINS
     core.skin = "原色"
@@ -12520,7 +12532,7 @@ def _selftest_body():
     print("  v1.20.0 checks: 里世界人格大厅 OK")
     assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"
     assert pet_extra.fluoro_check(SKINS)
-    print("  v2.7.1 checks: 荧光/霓虹 26 支 + 避让 OK")
+    print("  v2.7.1 checks: 荧光/霓虹 36 支 + 避让 OK")
     assert pet_extra.update_checks(), "v2.7.5 更新计划自检失败"
     print("  v2.7.5 checks: 一键更新下载计划 OK")
     print("  v2.0 checks: 数据层（关系网/自治/场景/人格卡/分享码/剧情包）OK")
@@ -12932,7 +12944,7 @@ def _selftest_body():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 16 荧光 + 8 PANTONE + 10 霓虹)" % len(SKINS))
+    print("  checks: %d skins OK (14 + 4 本地 + 42 新 + 68 扩展 + 16 荧光 + 8 PANTONE + 20 霓虹)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
     print("  v2.0 checks: local Ollama mode / keyless / cyan bubble OK")

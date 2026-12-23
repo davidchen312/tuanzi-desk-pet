@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.19"
+APP_VERSION = "2.7.20"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2104,6 +2104,16 @@ class PetCore:
         self.partner_mode = str(self.state.get("partner_mode", "") or "")
         if self.partner_mode not in pet_extra.MODE_SKIN_UI_ORDER:
             self.partner_mode = ""
+        # v2.7.20：衣橱手动选色后锁定毛色，不再被面具气泡色二次压暗
+        _pin = self.state.get("partner_skin_pinned")
+        if _pin is None:
+            # 旧存档迁移：v2.7.19 之前换过具体毛色的面具伙伴，
+            # 存档 skin 不是初始「原色」，视为手动选色并取消二次染色。
+            _sv = str(self.state.get("skin", "") or "")
+            self.partner_skin_pinned = bool(
+                self.companion and _sv and _sv not in ("原色", "chat"))
+        else:
+            self.partner_skin_pinned = self._safe_bool(_pin, False)
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
                                      "counsel"):
@@ -2583,6 +2593,9 @@ class PetCore:
                 "ai_mode": self.ai_mode,
                 # v2.7.19：人格伙伴的面具/口吻跨重启保留
                 "partner_mode": getattr(self, "partner_mode", ""),
+                # v2.7.20：衣橱手动挑的毛色不再叠加面具气泡染色（防褪色）
+                "partner_skin_pinned": bool(
+                    getattr(self, "partner_skin_pinned", False)),
                 "overlap_mode": self.overlap_mode,
                 "search_mode": bool(self.search_mode),
                 "allow_visit": bool(self.allow_visit),
@@ -5485,7 +5498,11 @@ class PetCore:
                 rm, gm, bm = rm * sr, gm * sg, bm * sb
             # v1.19.1：面具联动染色——猫本体染成当前模式气泡的同色系。
             # 只改渲染用倍率，不动 self.skin，因此不污染图鉴收集、不剥夺手动皮肤。
-            if CFG.get("persona_skin_enabled", True):
+            # v2.7.20：衣橱里手动挑过毛色的伙伴跳过这层二次染色，
+            # 否则「电光蓝」等鲜亮色乘上面具倍率会明显发暗褪色。
+            if CFG.get("persona_skin_enabled", True) and not (
+                    self.companion and getattr(
+                        self, "partner_skin_pinned", False)):
                 _bt = pet_extra.persona_bubble_tint_for_mode(
                     getattr(self, "ai_mode", "chat"),
                     getattr(self, "search_mode", False),
@@ -6411,6 +6428,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pc.skin = skin
             pc.state["skin"] = pc.skin
+            pc.partner_skin_pinned = True
+            pc.state["partner_skin_pinned"] = True
+            pc._tint_cache.clear()
             pc.save_state()
             self._refresh()
             try:
@@ -6425,15 +6445,24 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return
             pc = self.pcore
             pc.partner_mode = mode
-            pc.ai_mode = mode if mode in (
-                "chat", "counsel", "study", "social", "power", "local",
-                "nostalgia", "code", "translate", "writing", "rant",
-                "kitchen", "sleep", "group", "weather") else "chat"
+            # v2.7.20：与召唤时的面具伙伴保持一致，overlap / search 也直接生效
+            # （直接改属性，不调用 set_ai_mode，避免影响主猫全局配置）
+            pc.ai_mode = mode
+            # 面具的颜色来自气泡染色倍率 × 原色底图；
+            # 若不复位底图，之前手动挑的毛色会被二次乘暗而发灰。
+            if getattr(pc, "skin", "原色") != "原色":
+                pc.skin = "原色"
+                pc.custom_skin = ""
+                pc._prepare_sprite()
+            pc.partner_skin_pinned = False
             pc.name = pet_extra.partner_mask_name(mode)
             pc.state["name"] = pc.name
+            pc.state["skin"] = pc.skin
             pc.state["ai_mode"] = pc.ai_mode
             pc.state["partner_mode"] = pc.partner_mode
+            pc.state["partner_skin_pinned"] = False
             pc._tint_cache.clear()
+            pc._sprite_cache.clear()
             pc.save_state()
             # 同步名单里的名字，群聊按名单反查时不会用回旧名字
             _rk = next((k for k, v in (getattr(partners, "cores", {}) or {}).items()
@@ -10304,6 +10333,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 pcore.state["skin"] = pcore.skin
                 pcore.state["name"] = pcore.name
                 pcore.state["partner_mode"] = getattr(pcore, "partner_mode", "")
+                pcore.state["partner_skin_pinned"] = bool(
+                    getattr(pcore, "partner_skin_pinned", False))
                 # v2.2.1 修复：自制皮肤伙伴每次召唤都要重贴底图。
                 # 旧代码在这里 custom_skin="" 抹掉了自制皮肤标记；且 set_skin
                 # 在存档 skin 已相同时 early-return，第二次召唤根本不换底图→原色。
@@ -13294,6 +13325,15 @@ def _selftest_body():
     assert _pm2.skin == "冰蓝" and _pm2.partner_mode == "study"
     assert _pm2.ai_mode == "study" and _pm2.name == "小墨"
     assert _pm2.state.get("partner_mode") == "study"
+    # v2.7.20：手动挑的毛色不再叠加面具气泡染色（防褪色），旧存档自动迁移
+    _psf2 = os.path.join(_pdir, "legacy.json")
+    with open(_psf2, "w", encoding="utf-8") as f:
+        json.dump({"skin": "电光蓝", "name": "小码", "ai_mode": "code"}, f)
+    _pl = PetCore(quiet=True, persist=False, state_file=_psf2, companion=True)
+    assert _pl.partner_skin_pinned is True
+    assert _pl._tinted(1.0, 1.0, 1.0).tobytes() == \
+        _pl._tinted(*SKINS["电光蓝"], skinless=True).tobytes(), \
+        "手动毛色仍被二次染色"
     # 上限：v1.11.0 从 5 提到 8，v2.7.12 提到 16
     assert pet_extra.MAX_PARTNERS == 16
     assert pet_extra.life_mode_checks()

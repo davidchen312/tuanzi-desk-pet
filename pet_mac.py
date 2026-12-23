@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.18"
+APP_VERSION = "2.7.19"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2100,6 +2100,10 @@ class PetCore:
                                 "code", "translate", "writing", "rant",
                                 "kitchen", "sleep", "group", "weather"):
             self.ai_mode = "chat"
+        # v2.7.19：人格伙伴换过的面具跨重启保留
+        self.partner_mode = str(self.state.get("partner_mode", "") or "")
+        if self.partner_mode not in pet_extra.MODE_SKIN_UI_ORDER:
+            self.partner_mode = ""
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
                                      "counsel"):
@@ -2577,6 +2581,8 @@ class PetCore:
                 "eco_mode": bool(self.eco_mode),
                 # v1.5：AI 模式 / 礼物 / 串门
                 "ai_mode": self.ai_mode,
+                # v2.7.19：人格伙伴的面具/口吻跨重启保留
+                "partner_mode": getattr(self, "partner_mode", ""),
                 "overlap_mode": self.overlap_mode,
                 "search_mode": bool(self.search_mode),
                 "allow_visit": bool(self.allow_visit),
@@ -6426,8 +6432,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             pc.name = pet_extra.partner_mask_name(mode)
             pc.state["name"] = pc.name
             pc.state["ai_mode"] = pc.ai_mode
+            pc.state["partner_mode"] = pc.partner_mode
             pc._tint_cache.clear()
             pc.save_state()
+            # 同步名单里的名字，群聊按名单反查时不会用回旧名字
+            _rk = next((k for k, v in (getattr(partners, "cores", {}) or {}).items()
+                        if v is pc), None)
+            if _rk is not None:
+                for _r in (getattr(partners, "roster", []) or []):
+                    if isinstance(_r, dict) and _r.get("skin") == _rk:
+                        _r["name"] = pc.name
+                partners._save_roster()
             try:
                 for _pw in getattr(partners, "wins", {}).values():
                     if getattr(_pw, "core", None) is pc:
@@ -9481,11 +9496,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     act_pchat.triggered.connect(
                         lambda: open_partner_chat(self.core))
                     m.addAction(act_pchat)
-                    # v1.20.6：面具伙伴可换普通皮肤/面具，打开独立衣橱界面
-                    act_pskin = QAction("给%s换装" % self.core.name, m)
-                    act_pskin.triggered.connect(
-                        lambda: open_partner_skin(self.core))
-                    m.addAction(act_pskin)
+                # v1.20.6 / v2.7.19：所有伙伴都能换普通皮肤/面具，打开独立衣橱界面
+                act_pskin = QAction("给%s换装" % self.core.name, m)
+                act_pskin.triggered.connect(
+                    lambda: open_partner_skin(self.core))
+                m.addAction(act_pskin)
                 m.addSeparator()
                 act_phome = QAction("我回家啦", m)
                 act_phome.triggered.connect(self._partner_self_home)
@@ -10229,7 +10244,45 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 # uitest 时不落盘，别把测试数据写进用户真实目录
                 pcore = PetCore(quiet=True, persist=not self.host.uitest,
                                 state_file=state_file, companion=True)
-                if mask_mode:
+                # v2.7.19：衣橱换过的毛色 / 面具 / 名字都从伙伴自己的存档恢复，
+                # 不再被召唤名单里的初始皮肤覆盖；只有第一次召唤才用名单默认值。
+                # 注意 PetCore.__init__ 总会把默认值回填进 self.state，
+                # 因此必须按「存档文件是否存在」判断，不能按 dict 键判断。
+                had_state = not pcore.first_run
+                saved_skin = str(pcore.state.get("skin", "") or "")
+                saved_mode = str(pcore.state.get("partner_mode", "") or "")
+                saved_name = str(pcore.state.get("name", "") or "")
+                custom_skins = getattr(pcore, "custom_skins", None) or {}
+                valid_skins = set(SKINS.keys()) | set(custom_skins.keys())
+                if had_state:
+                    target_skin = saved_skin if saved_skin in valid_skins else (
+                        "chat" if mask_mode else skin)
+                    try:
+                        pcore.set_skin(target_skin)
+                    except Exception:
+                        pcore.skin = target_skin
+                    # set_skin 在目标与当前相同时会 early-return，自制皮肤要补贴底图
+                    if target_skin in custom_skins:
+                        try:
+                            pcore._apply_custom_sprite(target_skin)
+                            pcore._tint_cache.clear()
+                            pcore._sprite_cache.clear()
+                        except Exception:
+                            pass
+                    if saved_mode in pet_extra.MODE_SKIN_UI_ORDER:
+                        pcore.partner_mode = saved_mode
+                        pcore.ai_mode = saved_mode
+                    elif pcore.ai_mode in pet_extra.MODE_SKIN_UI_ORDER and (
+                            mask_mode or pcore.ai_mode != "chat"):
+                        # 旧存档迁移：以前没存 partner_mode，从 ai_mode 反推面具
+                        pcore.partner_mode = pcore.ai_mode
+                    elif mask_mode:
+                        pcore.partner_mode = mask_mode
+                        pcore.ai_mode = mask_mode
+                    else:
+                        pcore.partner_mode = ""
+                    pcore.name = saved_name or name
+                elif mask_mode:
                     # 面具伙伴：戴上面具（染色）+ 设成对应模式（口吻）。
                     # set_skin 不认 @面具:xxx，先回退到普通皮肤再叠面具。
                     try:
@@ -10248,18 +10301,19 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     except Exception:
                         pcore.skin = skin
                     pcore.partner_mode = ""
-                pcore.name = name
                 pcore.state["skin"] = pcore.skin
-                pcore.state["name"] = name
+                pcore.state["name"] = pcore.name
+                pcore.state["partner_mode"] = getattr(pcore, "partner_mode", "")
                 # v2.2.1 修复：自制皮肤伙伴每次召唤都要重贴底图。
                 # 旧代码在这里 custom_skin="" 抹掉了自制皮肤标记；且 set_skin
                 # 在存档 skin 已相同时 early-return，第二次召唤根本不换底图→原色。
-                if not mask_mode and skin in (getattr(pcore, "custom_skins", None) or {}):
+                if not had_state and not mask_mode and skin in custom_skins:
                     try:
                         pcore._apply_custom_sprite(skin)
                         pcore._tint_cache.clear()
                     except Exception:
                         pass
+                pcore.save_state()
                 pcore.muted = True        # 伙伴不响，省得几只一起叫
                 # v2.7.12：伙伴散步跟着主团子的自动散步开关，不读自己的旧存档
                 pcore.auto_walk = pet_extra.partner_walk_allowed(
@@ -10280,7 +10334,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 pwin._sync_click_through(force=True)
                 self.wins[skin] = pwin
                 self.cores[skin] = pcore
-                self.roster.append({"skin": skin, "name": name})
+                self.roster.append({"skin": skin, "name": pcore.name})
+                if pcore.name != name:
+                    self._save_roster()
                 return True
             except Exception as e:
                 # 别把错误吞掉——排查时最费时间的就是这个。
@@ -13224,6 +13280,20 @@ def _selftest_body():
     assert _pc.first_run is True            # 独立存档 → 全新
     _pc.skin = "薄荷"
     _pc.render()                             # 渲染得动
+    # v2.7.19：人格伙伴换过的毛色 / 面具 / 名字跨重启保留
+    import tempfile as _tf
+    _pdir = _tf.mkdtemp(prefix="deskcat_partner_")
+    _psf = os.path.join(_pdir, "mask.json")
+    _pm = PetCore(quiet=True, persist=True, state_file=_psf, companion=True)
+    _pm.set_skin("冰蓝")
+    _pm.partner_mode = "study"
+    _pm.ai_mode = "study"
+    _pm.name = "小墨"
+    _pm.save_state()
+    _pm2 = PetCore(quiet=True, persist=False, state_file=_psf, companion=True)
+    assert _pm2.skin == "冰蓝" and _pm2.partner_mode == "study"
+    assert _pm2.ai_mode == "study" and _pm2.name == "小墨"
+    assert _pm2.state.get("partner_mode") == "study"
     # 上限：v1.11.0 从 5 提到 8，v2.7.12 提到 16
     assert pet_extra.MAX_PARTNERS == 16
     assert pet_extra.life_mode_checks()

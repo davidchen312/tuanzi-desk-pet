@@ -207,7 +207,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.7.17"
+APP_VERSION = "2.7.18"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2882,9 +2882,11 @@ class PetCore:
             elif delta <= 0:
                 # 系统时间往回调时，不把连续签到直接清零
                 streak = max(1, int(self.checkin_streak))
-        self.checkin_streak = streak
-        self.best_checkin_streak = max(
-            int(self.best_checkin_streak), int(streak))
+        # v2.7.18：心理疾病模式阉割「签到连续天数」，不累计、不展示连签压力
+        if pet_extra.life_mode_allows(self.life_mode, "streak"):
+            self.checkin_streak = streak
+            self.best_checkin_streak = max(
+                int(self.best_checkin_streak), int(streak))
         self.last_checkin = today_s
         gain = int(CFG["checkin_snacks"])
         self.snacks = min(999, int(self.snacks) + gain)
@@ -4138,6 +4140,9 @@ class PetCore:
                 self.hint(ev[1][:22])
 
     def set_allow_visit(self, allow: bool):
+        if allow and not pet_extra.life_mode_allows(self.life_mode, "net_room"):
+            self.hint(pet_extra.life_mode_notice(self.life_mode, "net_room"))
+            return
         self.allow_visit = bool(allow)
         try:
             if self.nm:
@@ -4432,12 +4437,71 @@ class PetCore:
 
     def set_night_mode(self, enabled: bool):
         if enabled and not pet_extra.life_mode_allows(self.life_mode, "night_stay"):
-            self.hint(pet_extra.life_mode_notice(self.life_mode, "夜间熬夜"))
+            self.hint(pet_extra.life_mode_notice(self.life_mode, "night_stay"))
             return
         self.night_mode = bool(enabled)
         if not self.night_mode:
             self.wake()
         self.save_state()
+
+    def enforce_life_mode(self):
+        """v2.7.18：切到受限系统模式后，立刻停掉并收敛正在运行的被禁功能。"""
+        m = self.life_mode
+        changed = False
+        if not pet_extra.life_mode_allows(m, "night_stay"):
+            if self.night_mode:
+                self.night_mode = False
+                self.state["night_mode"] = False
+                changed = True
+            if self.asleep:
+                self.wake()
+        if not pet_extra.life_mode_allows(m, "focus") and self.focus_active():
+            self.focus_end = 0
+            self.focus_total = 0.0
+            self.focus_minutes = 0
+            self.state["focus_end"] = 0
+            changed = True
+        if not pet_extra.life_mode_allows(m, "net_room"):
+            if self.net_room:
+                try:
+                    if self.nm:
+                        self.nm.stop_mqtt()
+                except Exception:
+                    pass
+                self.net_room = ""
+                self.state["net_room"] = ""
+                changed = True
+            if self.allow_visit:
+                self.allow_visit = False
+                self.state["allow_visit"] = False
+                try:
+                    if self.nm:
+                        self.nm.set_allow(False)
+                except Exception:
+                    pass
+                changed = True
+            if self.guest:
+                try:
+                    if self.nm:
+                        self.nm.send_guest_away()
+                except Exception:
+                    pass
+        if not pet_extra.life_mode_allows(m, "proactive") and self.proactive_enabled:
+            self.proactive_enabled = False
+            self.state["proactive_enabled"] = False
+            changed = True
+        if not pet_extra.life_mode_allows(m, "ai_chat") and self.chat_bubble_until > time.time():
+            self.chat_bubble_until = 0
+        if not pet_extra.life_mode_allows(m, "games"):
+            cb = getattr(self, "game_stop_provider", None)
+            if callable(cb):
+                try:
+                    cb()
+                except Exception:
+                    pass
+        if changed:
+            self.save_state()
+        return True
 
     # ---------------- 专注番茄钟 ----------------
     def focus_active(self) -> bool:
@@ -4776,6 +4840,9 @@ class PetCore:
 
     def set_proactive(self, enabled: bool):
         """开关主动开口。"""
+        if enabled and not pet_extra.life_mode_allows(self.life_mode, "proactive"):
+            self.hint(pet_extra.life_mode_notice(self.life_mode, "proactive"))
+            return self.proactive_enabled
         self.proactive_enabled = bool(enabled)
         self.state["proactive_enabled"] = self.proactive_enabled
         if self.proactive_enabled:
@@ -4983,6 +5050,7 @@ class PetCore:
             self.life_mode = life_mode
             self.state["life_mode"] = life_mode
             changed = True
+            self.enforce_life_mode()
             self.hint("%s：%s" % (pet_extra.life_mode_label(life_mode),
                                  pet_extra.life_mode_desc(life_mode)))
 
@@ -5682,7 +5750,10 @@ class PetCore:
         if left <= 0 or not self.hint_text:
             return
         alpha = int(255 * min(1.0, left / 0.8))
-        font = self._fit_font(self.hint_text, sc(13), self.win_w - sc(10))
+        font = self._fit_font(
+            self.hint_text,
+            sc(17 if self.life_mode == "elder" else 13),
+            self.win_w - sc(10))
         if not font:
             return
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
@@ -5705,7 +5776,10 @@ class PetCore:
             return
         left = self.mood_bubble_until - time.time()
         alpha = int(255 * min(1.0, left / 0.8))
-        font = self._fit_font(text, sc(13), self.win_w - sc(10))
+        font = self._fit_font(
+            text,
+            sc(17 if self.life_mode == "elder" else 13),
+            self.win_w - sc(10))
         if not font:
             return
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
@@ -5732,7 +5806,7 @@ class PetCore:
         if left <= 0:
             return
         alpha = int(255 * min(1.0, left / 0.8))
-        font = _load_font(sc(13))
+        font = _load_font(sc(17 if self.life_mode == "elder" else 13))
         if not font:
             return
         max_w = max(sc(64), self.win_w - sc(24))
@@ -8326,11 +8400,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 pet_extra.normalize_life_mode(self.core.life_mode))))
             life_desc = QLabel(pet_extra.life_mode_desc(life_box.currentData()))
             life_desc.setWordWrap(True)
+            life_locked = QLabel(pet_extra.life_mode_locked_summary(
+                life_box.currentData()))
+            life_locked.setWordWrap(True)
+            life_locked.setStyleSheet("color: #A05030;")
             life_form.addRow("模式", life_box)
             life_form.addRow(life_desc)
-            life_box.currentIndexChanged.connect(
-                lambda _i: life_desc.setText(
-                    pet_extra.life_mode_desc(life_box.currentData())))
+            life_form.addRow(life_locked)
             outer.addWidget(life_group)
 
             misc_group = QGroupBox("互动与省电")
@@ -8504,9 +8580,33 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             night_check.toggled.connect(sync_night)
             water_check.toggled.connect(sync_water)
             tts_check.toggled.connect(sync_tts)
+            def sync_life(_=None):
+                _m = life_box.currentData()
+                life_desc.setText(pet_extra.life_mode_desc(_m))
+                life_locked.setText(pet_extra.life_mode_locked_summary(_m))
+                _ai_on = pet_extra.life_mode_allows(_m, "ai_chat") \
+                    and pet_extra.life_mode_allows(_m, "ai_settings")
+                for _w in ai_group.findChildren(QWidget):
+                    _w.setEnabled(_ai_on)
+                ai_group.setTitle("AI 聊天" + (
+                    "" if _ai_on else "（当前模式已关闭）"))
+                _night_on = pet_extra.life_mode_allows(_m, "night_stay")
+                night_check.setEnabled(_night_on)
+                if not _night_on:
+                    night_check.setChecked(False)
+                sync_night()
+                _visit_on = pet_extra.life_mode_allows(_m, "net_room")
+                allow_check.setEnabled(_visit_on)
+                room_edit.setEnabled(_visit_on)
+                if not _visit_on:
+                    allow_check.setChecked(False)
+                    room_edit.setText("")
+
+            life_box.currentIndexChanged.connect(sync_life)
             sync_night()
             sync_water()
             sync_tts()
+            sync_life()
 
             buttons = QDialogButtonBox()
             save_btn = buttons.addButton(
@@ -8516,10 +8616,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             cancel_btn.clicked.connect(dlg.reject)
 
             def save():
-                self._apply_settings_values({
+                _m = life_box.currentData()
+                _ai_allowed = pet_extra.life_mode_allows(_m, "ai_chat")
+                _ai_settings_allowed = pet_extra.life_mode_allows(
+                    _m, "ai_settings")
+                _night_allowed = pet_extra.life_mode_allows(_m, "night_stay")
+                _visit_allowed = pet_extra.life_mode_allows(_m, "net_room")
+                _values = {
                     "name": name_edit.text(),
                     "skin": skin_box.currentText(),
-                    "night_mode": night_check.isChecked(),
+                    "night_mode": (night_check.isChecked()
+                                   if _night_allowed else False),
                     "night_start": night_start_edit.time().toString("HH:mm"),
                     "night_end": night_end_edit.time().toString("HH:mm"),
                     "water_reminder": water_check.isChecked(),
@@ -8530,28 +8637,33 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "auto_walk": walk_check.isChecked(),
                     "life_mode": life_box.currentData(),
                     "eco_mode": eco_check.isChecked(),
-                    "ai_mode": mode_box.currentData(),
-                    "overlap_mode": overlap_box.currentData(),
+                    "ai_mode": (mode_box.currentData()
+                                if _ai_allowed else self.core.ai_mode),
+                    "overlap_mode": (overlap_box.currentData()
+                                     if _ai_allowed else self.core.overlap_mode),
                     "mood_mirror_enabled": mood_mirror_box.isChecked(),
                     "group_chat_enabled": group_box.isChecked(),
                     "persona_enabled": persona_box.isChecked(),
-                    "provider": provider_box.currentData(),
-                    "allow_visit": allow_check.isChecked(),
+                    "provider": (provider_box.currentData()
+                                 if _ai_settings_allowed else self.core.ai_provider),
+                    "allow_visit": (allow_check.isChecked()
+                                    if _visit_allowed else False),
                     "local_base_url": local_url_edit.text().strip(),
                     "local_model": local_model_edit.text().strip(),
                     "tts_enabled": tts_check.isChecked(),
                     "tts_voice": tts_voice_box.currentData(),
                     "tts_rate": int(tts_rate_spin.value()),
-                })
-                # AI Key 单独保存（留空表示沿用旧 Key）
-                if clear_key.isChecked():
+                }
+                self._apply_settings_values(_values)
+                # AI Key 单独保存（留空表示沿用旧 Key；受限模式不写入）
+                if _ai_settings_allowed and clear_key.isChecked():
                     self.core.forget_key()
-                else:
+                elif _ai_settings_allowed:
                     key = key_edit.text().strip()
                     _prov = provider_box.currentData()
                     _model = model_edit.text().strip()
                     _base = base_url_edit.text().strip()
-                    if key:
+                    if key and _ai_settings_allowed:
                         # 输入框未改动（等于当前值）时传空串，让厂商预设填默认值
                         _model = ("" if _model == self.core.ai_model else _model)
                         _base = ("" if _base == self.core.ai_base_url else _base)
@@ -8992,6 +9104,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
         def set_life_mode(self, mode):
             self._apply_settings_values({"life_mode": mode})
+            # v2.7.18：面板若正开着，立刻按新模式的禁用清单重建
+            try:
+                if panel_win is not None and panel_win.isVisible():
+                    panel_win.rebuild()
+            except Exception:
+                pass
 
         def toggle_auto_walk(self):
             self.core.set_auto_walk(not self.core.auto_walk)
@@ -9323,6 +9441,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             hungry = self.core.satiety < CFG["hungry_threshold"]
             focus_active = self.core.focus_active()
             focus_left = self.core.focus_left() if focus_active else 0
+            _lm = self.core.life_mode
+
+            def _lock(feature, label):
+                """v2.7.18：按系统模式给入口加「已关闭」标记，真正灰掉。"""
+                if pet_extra.life_mode_allows(_lm, feature):
+                    return label, True, ""
+                return (label + "（已关闭）", False,
+                        pet_extra.life_mode_notice(_lm, feature))
 
             # v1.11.0：伙伴的菜单精简版——只保留互动和「回家」
             if self.companion:
@@ -9347,7 +9473,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 if _pmode in pet_extra.MODE_SKIN_UI_ORDER:
                     _chat_label = "和%s聊（%s）" % (
                         self.core.name, pet_extra.mode_display_name(_pmode))
-                    act_pchat = QAction(_chat_label, m)
+                    _txt, _en, _tip = _lock("ai_chat", _chat_label)
+                    act_pchat = QAction(_txt, m)
+                    act_pchat.setEnabled(_en)
+                    if _tip:
+                        act_pchat.setToolTip(_tip)
                     act_pchat.triggered.connect(
                         lambda: open_partner_chat(self.core))
                     m.addAction(act_pchat)
@@ -9425,11 +9555,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_snack.triggered.connect(self.do_feed_snack)
             m.addAction(act_snack)
 
+            _no_streak = not pet_extra.life_mode_allows(_lm, "streak")
             if self.core.can_checkin():
-                checkin_text = "每日签到（小鱼干 +%d）" % CFG["checkin_snacks"]
+                checkin_text = "每日签到（小鱼干 +%d）%s" % (
+                    CFG["checkin_snacks"], " · 不计连签" if _no_streak else "")
             else:
-                checkin_text = "今日已签到 · 连续 %d 天" % max(
+                checkin_text = ("今日已签到 · 连续 %d 天" % max(
                     1, int(self.core.checkin_streak))
+                    if not _no_streak else "今日已签到 · 不计连签")
             act_checkin = QAction(checkin_text, m)
             act_checkin.setEnabled(self.core.can_checkin())
             act_checkin.triggered.connect(self.do_checkin)
@@ -9444,58 +9577,92 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             m.addAction(act_pet)
 
             # —— AI 聊天 / 心理辅导 / 心情日记 ——
-            act_chat = QAction("和团子聊天（AI）", m)
+            _txt, _en, _tip = _lock("ai_chat", "和团子聊天（AI）")
+            act_chat = QAction(_txt, m)
+            act_chat.setEnabled(_en)
+            if _tip:
+                act_chat.setToolTip(_tip)
             act_chat.triggered.connect(lambda: open_chat())
             m.addAction(act_chat)
 
-            # v1.20.0 里世界：16 个人格面具的大厅
-            act_otherworld = QAction("里世界（人格大厅）", m)
-            act_otherworld.setEnabled(pet_extra.life_mode_allows(
-                self.core.life_mode, "otherworld"))
+            # v1.20.0 里世界：17 个人格面具的大厅
+            _txt, _en, _tip = _lock("otherworld", "里世界（人格大厅）")
+            act_otherworld = QAction(_txt, m)
+            act_otherworld.setEnabled(_en)
+            if _tip:
+                act_otherworld.setToolTip(_tip)
             act_otherworld.triggered.connect(lambda: open_otherworld())
             m.addAction(act_otherworld)
 
-            act_counsel = QAction("心理辅导模式", m)
+            _txt, _en, _tip = _lock("ai_chat", "心理辅导模式")
+            act_counsel = QAction(_txt, m)
             act_counsel.setCheckable(True)
             act_counsel.setChecked(self.core.ai_mode == "counsel")
+            act_counsel.setEnabled(_en)
+            if _tip:
+                act_counsel.setToolTip(_tip)
             act_counsel.triggered.connect(toggle_counsel)
             m.addAction(act_counsel)
 
             # —— v1.7.x：学习 / 社交 / 搜索模式（本地分支移植）——
-            act_study = QAction("学习模式", m)
+            _txt, _en, _tip = _lock("ai_chat", "学习模式")
+            act_study = QAction(_txt, m)
             act_study.setCheckable(True)
             act_study.setChecked(self.core.ai_mode == "study")
+            act_study.setEnabled(_en)
+            if _tip:
+                act_study.setToolTip(_tip)
             act_study.triggered.connect(toggle_study)
             m.addAction(act_study)
 
-            act_local = QAction("本地模式（Ollama·免Key）", m)
+            _txt, _en, _tip = _lock("ai_chat", "本地模式（Ollama·免Key）")
+            act_local = QAction(_txt, m)
             act_local.setCheckable(True)
             act_local.setChecked(self.core.ai_mode == "local")
+            act_local.setEnabled(_en)
+            if _tip:
+                act_local.setToolTip(_tip)
             act_local.triggered.connect(toggle_local)
             m.addAction(act_local)
 
             # —— v1.18.0 回忆杀模式 ——
-            act_nostalgia = QAction("回忆杀（翻旧账）", m)
+            _txt, _en, _tip = _lock("ai_chat", "回忆杀（翻旧账）")
+            act_nostalgia = QAction(_txt, m)
             act_nostalgia.setCheckable(True)
             act_nostalgia.setChecked(self.core.ai_mode == "nostalgia")
+            act_nostalgia.setEnabled(_en)
+            if _tip:
+                act_nostalgia.setToolTip(_tip)
             act_nostalgia.triggered.connect(toggle_nostalgia)
             m.addAction(act_nostalgia)
 
-            act_social = QAction("社交模式", m)
+            _txt, _en, _tip = _lock("ai_chat", "社交模式")
+            act_social = QAction(_txt, m)
             act_social.setCheckable(True)
             act_social.setChecked(self.core.ai_mode == "social")
+            act_social.setEnabled(_en)
+            if _tip:
+                act_social.setToolTip(_tip)
             act_social.triggered.connect(toggle_social)
             m.addAction(act_social)
 
-            act_power = QAction("权限模式", m)
+            _txt, _en, _tip = _lock("ai_chat", "权限模式")
+            act_power = QAction(_txt, m)
             act_power.setCheckable(True)
             act_power.setChecked(self.core.ai_mode == "power")
+            act_power.setEnabled(_en)
+            if _tip:
+                act_power.setToolTip(_tip)
             act_power.triggered.connect(toggle_power)
             m.addAction(act_power)
 
-            act_search = QAction("搜索模式", m)
+            _txt, _en, _tip = _lock("ai_chat", "搜索模式")
+            act_search = QAction(_txt, m)
             act_search.setCheckable(True)
             act_search.setChecked(self.core.search_mode)
+            act_search.setEnabled(_en)
+            if _tip:
+                act_search.setToolTip(_tip)
             act_search.triggered.connect(toggle_search)
             m.addAction(act_search)
 
@@ -9616,7 +9783,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_gallery.triggered.connect(open_gallery)
             m.addAction(act_gallery)
 
-            sub = m.addMenu("串门")
+            _s_txt, _s_en, _s_tip = _lock("net_room", "串门")
+            sub = m.addMenu(_s_txt)
+            sub.setEnabled(_s_en)
+            if _s_tip:
+                sub.setToolTip(_s_tip)
             for p in self.core.net_peers[:12]:
                 label = "%s（%s）" % (p.get("host", ""),
                                      "暗号好友" if p.get("mqtt")
@@ -9679,7 +9850,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 m.addAction(snack_info)
                 m.addSeparator()
 
-            focus_menu = m.addMenu("专注番茄钟")
+            _f_txt, _f_en, _f_tip = _lock("focus", "专注番茄钟")
+            focus_menu = m.addMenu(_f_txt)
+            focus_menu.setEnabled(_f_en)
+            if _f_tip:
+                focus_menu.setToolTip(_f_tip)
             if focus_active:
                 focus_info = QAction("专注中 · 剩 %d:%02d" % (
                     focus_left // 60, focus_left % 60), focus_menu)
@@ -9734,10 +9909,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_sticker.triggered.connect(self.export_sticker)
             m.addAction(act_sticker)
 
-            act_proactive = QAction("主动开口：%s" % (
-                "开" if self.core.proactive_enabled else "关"), m)
+            _txt, _en, _tip = _lock("proactive", "主动开口：%s" % (
+                "开" if self.core.proactive_enabled else "关"))
+            act_proactive = QAction(_txt, m)
             act_proactive.setCheckable(True)
             act_proactive.setChecked(self.core.proactive_enabled)
+            act_proactive.setEnabled(_en)
+            if _tip:
+                act_proactive.setToolTip(_tip)
             act_proactive.triggered.connect(
                 lambda checked=False: self.toggle_proactive())
             m.addAction(act_proactive)
@@ -9781,7 +9960,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 act_allhome.triggered.connect(self._partner_all_home)
                 pmenu.addAction(act_allhome)
 
-            game_menu = m.addMenu("房间小游戏")
+            _g_txt, _g_en, _g_tip = _lock("games", "房间小游戏")
+            game_menu = m.addMenu(_g_txt)
+            game_menu.setEnabled(_g_en)
+            if _g_tip:
+                game_menu.setToolTip(_g_tip)
             act_grace = QAction("赛跑（30 秒）", game_menu)
             act_grace.triggered.connect(lambda: self.start_game("race"))
             game_menu.addAction(act_grace)
@@ -9832,9 +10015,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_top.triggered.connect(self.toggle_top)
             m.addAction(act_top)
 
-            act_night = QAction("夜间打盹", m)
+            _txt, _en, _tip = _lock("night_stay", "夜间打盹")
+            act_night = QAction(_txt, m)
             act_night.setCheckable(True)
             act_night.setChecked(self.core.night_mode)
+            act_night.setEnabled(_en)
+            if _tip:
+                act_night.setToolTip(_tip)
             act_night.triggered.connect(self.toggle_night)
             m.addAction(act_night)
 
@@ -10601,9 +10788,18 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             return sa
 
         def _add_btn(self, page, grid, row, col, text, cb, stay=False,
-                     tip=None):
+                     tip=None, feature=None):
+            # v2.7.18：快捷面板同样按系统模式灰掉被阉割功能
+            if feature is None:
+                feature = self._panel_lock_feature(text)
+            enabled = True
+            if feature and not pet_extra.life_mode_allows(core.life_mode, feature):
+                text = text + "（已关闭）"
+                tip = pet_extra.life_mode_notice(core.life_mode, feature)
+                enabled = False
             b = QPushButton(text, page)
             b.setMinimumHeight(36)
+            b.setEnabled(enabled)
             if tip:
                 b.setToolTip(tip)
             b.clicked.connect(
@@ -10611,6 +10807,24 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             grid.addWidget(b, row, col)
             self._buttons.append(b)
             return b
+
+        def _panel_lock_feature(self, text):
+            """按快捷面板按钮文案判定所属功能键。"""
+            _fixed = {
+                "和团子聊天": "ai_chat",
+                "里世界 →": "otherworld",
+                "工坊 →": "workshop",
+                "串门 →": "net_room",
+            }
+            if text in _fixed:
+                return _fixed[text]
+            if text.startswith("番茄钟"):
+                return "focus"
+            if text.startswith(("心理辅导：", "学习模式：", "社交模式：",
+                                "权限模式：", "本地模式：", "回忆杀（翻旧账）：",
+                                "搜索模式：", "重叠模式：")) or text.endswith("模式：开") or text.endswith("模式：关"):
+                return "ai_chat"
+            return None
 
         def _add_back(self, page, grid, row):
             b = QPushButton("← 返回", page)
@@ -10735,22 +10949,26 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._add_btn(page, grid, r, 0,
                           "允许串门：" + self._on_off(core.allow_visit),
                           lambda: core.set_allow_visit(
-                              not core.allow_visit), True)
+                              not core.allow_visit), True,
+                          feature="net_room")
             self._add_btn(page, grid, r, 1, "刷新邻居",
-                          lambda: core.hint("正在找邻居…"), True)
+                          lambda: core.hint("正在找邻居…"), True,
+                          feature="net_room")
             r += 1
             room_label = ("串门暗号：" + core.net_room) if core.net_room \
                 else "设置串门暗号…"
-            self._add_btn(page, grid, r, 0, room_label, open_room_dialog)
+            self._add_btn(page, grid, r, 0, room_label, open_room_dialog,
+                          feature="net_room")
             if core.net_room:
                 self._add_btn(page, grid, r, 1, "退出暗号房间",
-                              core.leave_room)
+                              core.leave_room, feature="net_room")
             r += 1
             if core.away:
-                self._add_btn(page, grid, r, 0, "回家", go_home)
+                self._add_btn(page, grid, r, 0, "回家", go_home,
+                              feature="net_room")
             if core.guest:
                 self._add_btn(page, grid, r, 1, "送客",
-                              core.nm.send_guest_away)
+                              core.nm.send_guest_away, feature="net_room")
             if core.away or core.guest:
                 r += 1
             peers = core.net_peers[:8]
@@ -10763,7 +10981,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                                   lambda checked=False, pp=p:
                                       core._visit_peer(pp),
                                   tip="去 %s 家串门"
-                                      % p.get("host", "邻居家"))
+                                      % p.get("host", "邻居家"),
+                                  feature="net_room")
                 r += (len(peers) + 1) // 2
             else:
                 lbl = QLabel("（还没发现邻居…）", page)
@@ -13012,9 +13231,30 @@ def _selftest_body():
     assert core.apply_settings({"life_mode": "child"})
     assert core.life_mode == "child"
     assert not pet_extra.life_mode_allows(core.life_mode, "ai_chat")
+    # v2.7.18：切模式立即收敛运行中的被禁功能（不只是弹提示）
+    core.apply_settings({"life_mode": "youth"})
+    core.night_mode = True
+    core.proactive_enabled = True
+    core.allow_visit = True
+    core.net_room = "TEST88"
+    core.focus_end = time.time() + 600
+    assert core.apply_settings({"life_mode": "child"})
+    assert not core.night_mode
+    assert not core.allow_visit and not core.net_room
+    assert not core.set_night_mode(True)
+    assert not core.join_room("TEST88")
+    assert not core.set_allow_visit(True)
+    core.apply_settings({"life_mode": "mental"})
+    assert not core.proactive_enabled
+    assert not core.set_proactive(True)
+    core.last_checkin = ""
+    assert core.checkin()
+    assert core.checkin_streak == 1, "心理疾病模式不应累计连续签到"
+    assert core.apply_settings({"life_mode": "elder"})
+    assert core.life_mode == "elder"
     assert core.apply_settings({"life_mode": _lm0})
     assert core.life_mode == _lm0
-    print("  v2.7.12 checks: 系统模式 + 伙伴散步联动 OK")
+    print("  v2.7.12 / v2.7.18 checks: 系统模式真禁用 + 伙伴散步联动 OK")
     # 伙伴用紧凑窗口（省掉大气泡的 120px 预留），8 只才能排下两行
     assert _pc.win_h < 388, "伙伴窗口应比主团子矮"
     assert _pc.win_h >= 300, "伙伴窗口要留够气泡空间"

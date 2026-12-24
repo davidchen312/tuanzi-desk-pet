@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.2"
+APP_VERSION = "2.8.3"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -6657,7 +6657,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.resize(380, 520)
             root = QVBoxLayout(self)
             root.setContentsMargins(6, 6, 6, 6)
-            tip = QLabel("给 %s 换装（毛色不影响面具口吻；点面具换口吻，已挑毛色保留）：" %
+            tip = QLabel("给 %s 换装（点面具换口吻+恢复本色；点毛色换装，点原色也保留面具本色）：" %
                          getattr(pcore, "name", "伙伴"))
             tip.setObjectName("tipLabel")
             tip.setStyleSheet("font-size: 11px; color:#5B3A1E;")
@@ -6810,10 +6810,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             # v2.7.20：与召唤时的面具伙伴保持一致，overlap / search 也直接生效
             # （直接改属性，不调用 set_ai_mode，避免影响主猫全局配置）
             pc.ai_mode = mode
-            # v2.8.2：换面具只换口吻/名字，保留已挑毛色；
-            # 并且锁定毛色，避免旧版「重置原色 × 暗气泡色」让小叠等褪色。
-            if not getattr(pc, "partner_skin_pinned", False):
-                pc.partner_skin_pinned = True
+            # v2.8.3：点面具 = 换口吻 + 恢复该面具的鲜亮本色。
+            # skin 回「原色」并锁定，由 _companion_mask_mult() 渲染鲜亮面具色，
+            # 既不会叠暗气泡褪色，也能让换过毛色的团子随时回到面具本色。
+            pc.skin = "原色"
+            pc.custom_skin = ""
+            pc._prepare_sprite()
+            pc.partner_skin_pinned = True
             pc.name = pet_extra.partner_mask_name(mode)
             pc.state["name"] = pc.name
             pc.state["skin"] = pc.skin
@@ -6847,7 +6850,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setWindowTitle(pet_extra.partner_skin_window_title(pc.name))
             tip = self.findChild(QLabel, "tipLabel")
             if tip is not None:
-                tip.setText("给 %s 换装（毛色不影响面具口吻；点面具换口吻，已挑毛色保留）：" % pc.name)
+                tip.setText("给 %s 换装（点面具换口吻+恢复本色；点毛色换装，点原色也保留面具本色）：" % pc.name)
             self._refresh()
             try:
                 pc.hint(pet_extra.partner_mask_change_hint(pc.name, mode))
@@ -10698,7 +10701,18 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                             pcore._sprite_cache.clear()
                         except Exception:
                             pass
-                    if saved_mode in pet_extra.MODE_SKIN_UI_ORDER:
+                    # v2.8.3：旧版衣橱换 search/overlap 面具时 ai_mode 曾退回 chat，
+                    # 存档里留下 partner_mode=chat 的脏数据，按名单身份修复并恢复本色。
+                    _stale_chat = (mask_mode in ("search", "overlap")
+                                   and saved_mode == "chat")
+                    if _stale_chat:
+                        pcore.partner_mode = mask_mode
+                        pcore.ai_mode = mask_mode
+                        pcore.skin = "原色"
+                        pcore.custom_skin = ""
+                        pcore._prepare_sprite()
+                        pcore.partner_skin_pinned = True
+                    elif saved_mode in pet_extra.MODE_SKIN_UI_ORDER:
                         pcore.partner_mode = saved_mode
                         pcore.ai_mode = saved_mode
                     elif pcore.ai_mode in pet_extra.MODE_SKIN_UI_ORDER and (

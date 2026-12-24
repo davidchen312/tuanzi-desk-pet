@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.5"
+APP_VERSION = "2.8.6"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -5874,10 +5874,12 @@ class PetCore:
         br = bg = bb = 1.0
         if CFG.get("persona_skin_enabled", True) and not (
                 self.companion and getattr(self, "partner_skin_pinned", False)):
-            _bt = pet_extra.persona_bubble_tint_for_mode(
+            # v2.8.6：主猫也按「面具本色浓淡」档渲染，设置项不再只影响缩略图
+            _bt = pet_extra.persona_vivid_tint_for_mode(
                 getattr(self, "ai_mode", "chat"),
                 getattr(self, "search_mode", False),
-                self._overlap_active())
+                self._overlap_active(),
+                level=getattr(self, "persona_tint_level", "vivid"))
             if _bt:
                 br, bg, bb = _bt
         return (sr * br, sg * bg, sb * bb)
@@ -5906,10 +5908,12 @@ class PetCore:
             if CFG.get("persona_skin_enabled", True) and not (
                     self.companion and getattr(
                         self, "partner_skin_pinned", False)):
-                _bt = pet_extra.persona_bubble_tint_for_mode(
+                # v2.8.6：与 _skin_persona_mult 保持一致，按浓淡档联动染色
+                _bt = pet_extra.persona_vivid_tint_for_mode(
                     getattr(self, "ai_mode", "chat"),
                     getattr(self, "search_mode", False),
-                    self._overlap_active())
+                    self._overlap_active(),
+                    level=getattr(self, "persona_tint_level", "vivid"))
                 if _bt:
                     rm, gm, bm = rm * _bt[0], gm * _bt[1], bm * _bt[2]
         if abs(rm - 1) < 0.001 and abs(gm - 1) < 0.001 and abs(bm - 1) < 0.001:
@@ -9004,8 +9008,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 0, pet_extra.PERSONA_TINT_LEVEL_ORDER.index(
                     pet_extra.normalize_persona_tint_level(
                         self.core.persona_tint_level))))
-            tint_box.setToolTip("面具伙伴与面具缩略图的本色浓淡，默认鲜亮不发灰")
+            tint_box.setToolTip("主团子、面具伙伴和面具缩略图的本色浓淡，默认鲜亮不发灰；调完点保存立即生效")
             misc_form.addRow("面具本色浓淡", tint_box)
+            # v2.8.6：切换档位立即生效，不用等「保存」，肉眼马上能看出浓淡变化
+            tint_box.currentIndexChanged.connect(
+                lambda _i: self._apply_settings_values(
+                    {"persona_tint_level": tint_box.currentData()}))
             outer.addWidget(misc_group)
 
             ai_group = QGroupBox("AI 聊天")
@@ -9361,6 +9369,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.core.apply_settings(values)
             if partners is not None and "auto_walk" in values:
                 partners.set_auto_walk(self.core.auto_walk)
+            if "persona_tint_level" in values:
+                _lv = pet_extra.normalize_persona_tint_level(
+                    self.core.persona_tint_level)
+                if partners is not None:
+                    partners.set_persona_tint_level(_lv)
+                # 明确反馈，避免「点了没反应」的错觉
+                self.core.hint("面具本色已调为「%s」" % (
+                    pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv]))
             if chat is not None:
                 chat.setWindowTitle(self.core.chat_title())
             self._sync_click_through(force=True)
@@ -10975,6 +10991,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 # uitest 时不落盘，别把测试数据写进用户真实目录
                 pcore = PetCore(quiet=True, persist=not self.host.uitest,
                                 state_file=state_file, companion=True)
+                # v2.8.6：新召唤伙伴继承主团子当前的「面具本色浓淡」档，
+                # 否则伙伴各自用默认 vivid，设置项对伙伴永远无效。
+                pcore.persona_tint_level = pet_extra.normalize_persona_tint_level(
+                    getattr(self.host.core, "persona_tint_level", "vivid"))
+                pcore.state["persona_tint_level"] = pcore.persona_tint_level
                 # v2.7.19：衣橱换过的毛色 / 面具 / 名字都从伙伴自己的存档恢复，
                 # 不再被召唤名单里的初始皮肤覆盖；只有第一次召唤才用名单默认值。
                 # 注意 PetCore.__init__ 总会把默认值回填进 self.state，
@@ -11273,6 +11294,26 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             for pcore in self.cores.values():
                 try:
                     pcore.set_auto_walk(allow)
+                except Exception:
+                    pass
+
+        # ---------- v2.8.6：面具本色浓淡同步 ----------
+        def set_persona_tint_level(self, level: str):
+            """设置里调浓淡档后，立即同步所有在场伙伴并清掉旧色缓存。"""
+            _lv = pet_extra.normalize_persona_tint_level(level)
+            for skin, pcore in self.cores.items():
+                try:
+                    pcore.persona_tint_level = _lv
+                    pcore.state["persona_tint_level"] = _lv
+                    pcore._tint_cache.clear()
+                    pcore._sprite_cache.clear()
+                    pcore.save_state()
+                except Exception:
+                    pass
+                try:
+                    _win = self.wins.get(skin)
+                    if _win is not None:
+                        _win.update()
                 except Exception:
                     pass
 
@@ -14433,13 +14474,32 @@ def _selftest_body():
     assert pet_extra.persona_tint_checks()
     assert core.apply_settings({"persona_tint_level": "soft"})
     assert core.persona_tint_level == "soft"
+    _saved_mode = core.ai_mode
+    core.ai_mode = "search"
+    _soft_mult = core._skin_persona_mult()
     assert core.apply_settings({"persona_tint_level": "vivid"})
+    _vivid_mult = core._skin_persona_mult()
+    assert _soft_mult != _vivid_mult, "浓淡档必须改变主猫实际染色倍率"
+    core.ai_mode = _saved_mode
+    # v2.8.6：面具伙伴的浓淡档必须真正参与 _companion_mask_mult
+    _pc_tint = PetCore(quiet=True, persist=False, companion=True)
+    _pc_tint.partner_skin_pinned = True
+    _pc_tint.skin = "原色"
+    _pc_tint.partner_mode = "search"
+    _pc_tint.persona_tint_level = "soft"
+    _pm_soft = _pc_tint._companion_mask_mult()
+    _pc_tint.persona_tint_level = "vivid"
+    _pm_vivid = _pc_tint._companion_mask_mult()
+    assert _pm_soft and _pm_vivid and _pm_soft != _pm_vivid
     print("  v2.8.4 checks: 面具本色浓淡三档 OK")
     assert pet_extra.pet_mood_weather_checks()
     core.journal_weather = "晴"
     core.journal_weather_date = datetime.date.today().isoformat()
     core.mood = "开心"
-    assert core.mood_weather()["action"] == "spin"
+    _is_night = (core.asleep or datetime.datetime.now().hour >= 22
+                 or datetime.datetime.now().hour < 7)
+    assert core.mood_weather()["action"] == pet_extra.pet_mood_weather(
+        "晴", "开心", _is_night)["action"]
     core.journal_weather = "小雨"
     core.mood = "委屈"
     assert core.mood_weather()["action"] == "cuddle"

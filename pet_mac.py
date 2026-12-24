@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.8.1"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2106,10 +2106,7 @@ class PetCore:
 
         # —— v1.5 AI 聊天 / 心理辅导 ——
         self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
-        if self.ai_mode not in ("chat", "counsel", "study", "social",
-                                "power", "local", "nostalgia",
-                                "code", "translate", "writing", "rant",
-                                "kitchen", "sleep", "group", "weather"):
+        if self.ai_mode not in pet_extra.MODE_SKIN_UI_ORDER:
             self.ai_mode = "chat"
         # v2.7.19：人格伙伴换过的面具跨重启保留
         self.partner_mode = str(self.state.get("partner_mode", "") or "")
@@ -5689,7 +5686,8 @@ class PetCore:
         if self.skin in SKINS:
             sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
         br = bg = bb = 1.0
-        if CFG.get("persona_skin_enabled", True):
+        if CFG.get("persona_skin_enabled", True) and not (
+                self.companion and getattr(self, "partner_skin_pinned", False)):
             _bt = pet_extra.persona_bubble_tint_for_mode(
                 getattr(self, "ai_mode", "chat"),
                 getattr(self, "search_mode", False),
@@ -5789,8 +5787,8 @@ class PetCore:
             sy *= 1 - wig
         # v2.8.0：眼神跟着光标时身体轻轻歪过去
         if getattr(self, "gaze_active", False):
-            sx *= 1 + 0.045 * self.gaze_dx
-            sy *= 1 + 0.025 * self.gaze_dy
+            sx *= 1 + 0.075 * self.gaze_dx
+            sy *= 1 + 0.040 * self.gaze_dy
         # v2.8.0：吃到最喜欢的便当，原地转一圈
         if now < getattr(self, "spin_until", 0.0):
             _p = (self.spin_until - now) / 1.1
@@ -5863,7 +5861,7 @@ class PetCore:
                             * math.sin(self.walk_phase * 4.2))
         gaze_dx = getattr(self, "gaze_dx", 0.0)
         gaze_dy = getattr(self, "gaze_dy", 0.0)
-        gaze_shift = int(gaze_dx * sc(5)) if getattr(self, "gaze_active", False) else 0
+        gaze_shift = int(gaze_dx * sc(8)) if getattr(self, "gaze_active", False) else 0
         px = cx - sw // 2 + idle_dx + walk_lean + gaze_shift
         py = self.floor_y - sh - int(self.hop) - walk_bob
         ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
@@ -5893,8 +5891,6 @@ class PetCore:
 
         self._draw_hearts(canvas)
         # v2.8.0：眼神高光 / 雨伞 / 雪帽 / 桌边小纸条 / 纪念手写卡片
-        if getattr(self, "gaze_active", False):
-            self._draw_gaze_eyes(canvas, px, py, sw, sh, gaze_dx, gaze_dy)
         self._draw_weather_prop(canvas, cx, py, sw, sh)
         self._draw_away_note(canvas)
         self._draw_anniversary_card(canvas)
@@ -6775,6 +6771,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             pc.partner_skin_pinned = True
             pc.state["partner_skin_pinned"] = True
             pc._tint_cache.clear()
+            pc._sprite_cache.clear()
             pc.save_state()
             self._refresh()
             try:

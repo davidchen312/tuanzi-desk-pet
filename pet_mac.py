@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.4"
+APP_VERSION = "2.8.5"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -9193,22 +9193,21 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             sync_tts()
             sync_life()
 
-            # v2.8.4：极隐蔽的开发者模式入口——设置最底部一行极淡 build 小字，
-            # 连点 5 次解锁全部功能与隐藏皮肤；开启后可点 DEV 字样关闭。
+            # v2.8.4：极隐蔽的开发者模式入口——设置窗口最底部固定栏的极淡 build 小字，
+            # 不随滚动区滚走；连点 5 次解锁全部功能与隐藏皮肤；开启后点 DEV 字样关闭。
             build_tag = QLabel("build %s" % APP_VERSION)
             build_tag.setAlignment(Qt.AlignmentFlag.AlignRight)
             _bf = build_tag.font()
-            _bf.setPointSize(6)
+            _bf.setPointSize(7)
             build_tag.setFont(_bf)
-            build_tag.setStyleSheet("color: palette(midlight);")
-            outer.addWidget(build_tag)
+            build_tag.setStyleSheet("color: palette(mid);")
+            build_tag.setCursor(Qt.CursorShape.PointingHandCursor)
             dev_badge = QLabel("")
             dev_badge.setAlignment(Qt.AlignmentFlag.AlignRight)
             _df = dev_badge.font()
-            _df.setPointSize(6)
+            _df.setPointSize(7)
             dev_badge.setFont(_df)
-            dev_badge.setStyleSheet("color: palette(midlight);")
-            outer.addWidget(dev_badge)
+            dev_badge.setStyleSheet("color: palette(mid);")
             _dev_taps = [0]
 
             def _sync_dev_badge():
@@ -9247,6 +9246,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
             build_tag.mousePressEvent = _tap_build
             dev_badge.mousePressEvent = _tap_dev_badge
+            dlg_root.addWidget(build_tag)
+            dlg_root.addWidget(dev_badge)
             _sync_dev_badge()
 
             buttons = QDialogButtonBox()

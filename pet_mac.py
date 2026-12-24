@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.1"
+APP_VERSION = "2.8.2"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -5674,6 +5674,21 @@ class PetCore:
         self.hearts = [h for h in self.hearts if h["age"] < h["life"]]
 
     # ---------------- 绘制 ----------------
+    def _companion_mask_mult(self):
+        """v2.8.2：面具伙伴锁定毛色且选了「原色」时，显示面具的鲜亮本色。
+
+        这样「小叠」点原色不会把紫色抹成奶油白；选了具体毛色则仍用该毛色，
+        全程不叠暗气泡色，不会再褪色。
+        """
+        if not (self.companion and getattr(self, "partner_skin_pinned", False)
+                and self.skin == "原色"):
+            return None
+        _pm = getattr(self, "partner_mode", "")
+        if _pm in pet_extra.MODE_SKIN_UI_ORDER and _pm != "chat":
+            return pet_extra.persona_vivid_tint(
+                pet_extra.persona_bubble_rgb(_pm))
+        return None
+
     def _skin_persona_mult(self):
         """当前皮肤 × 面具联动的复合染色倍率（与 _tinted 内部一致）。
 
@@ -5682,6 +5697,9 @@ class PetCore:
         缓存图，等呼吸幅度跨过量化阈值才刷新——肉眼就是猫在旧色和
         新色之间一闪一闪地跳。
         """
+        _mask_mult = self._companion_mask_mult()
+        if _mask_mult is not None:
+            return _mask_mult
         sr = sg = sb = 1.0
         if self.skin in SKINS:
             sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
@@ -5705,7 +5723,10 @@ class PetCore:
         """
         if not skinless:
             # v1.10.0：自制皮肤自带颜色，不再叠加内置皮肤倍率
-            if self.skin not in SKINS:
+            _mask_mult = self._companion_mask_mult()
+            if _mask_mult is not None:
+                rm, gm, bm = rm * _mask_mult[0], gm * _mask_mult[1], bm * _mask_mult[2]
+            elif self.skin not in SKINS:
                 pass          # 保持传入的心情倍率原样
             else:
                 sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
@@ -6636,7 +6657,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.resize(380, 520)
             root = QVBoxLayout(self)
             root.setContentsMargins(6, 6, 6, 6)
-            tip = QLabel("给 %s 换装（毛色不影响面具口吻；点面具换口吻+毛色）：" %
+            tip = QLabel("给 %s 换装（毛色不影响面具口吻；点面具换口吻，已挑毛色保留）：" %
                          getattr(pcore, "name", "伙伴"))
             tip.setObjectName("tipLabel")
             tip.setStyleSheet("font-size: 11px; color:#5B3A1E;")
@@ -6697,7 +6718,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mg.setSpacing(4)
             self._mask_buttons = []
             for i, (_m, _pname, _mrgb) in enumerate(pet_extra.mode_skin_entries()):
-                _tint = pet_extra.persona_bubble_tint(_mrgb)
+                _tint = pet_extra.persona_vivid_tint(_mrgb)
                 _thumb = None
                 try:
                     _thumb = pcore._tinted(*_tint, skinless=True)
@@ -6789,19 +6810,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             # v2.7.20：与召唤时的面具伙伴保持一致，overlap / search 也直接生效
             # （直接改属性，不调用 set_ai_mode，避免影响主猫全局配置）
             pc.ai_mode = mode
-            # 面具的颜色来自气泡染色倍率 × 原色底图；
-            # 若不复位底图，之前手动挑的毛色会被二次乘暗而发灰。
-            if getattr(pc, "skin", "原色") != "原色":
-                pc.skin = "原色"
-                pc.custom_skin = ""
-                pc._prepare_sprite()
-            pc.partner_skin_pinned = False
+            # v2.8.2：换面具只换口吻/名字，保留已挑毛色；
+            # 并且锁定毛色，避免旧版「重置原色 × 暗气泡色」让小叠等褪色。
+            if not getattr(pc, "partner_skin_pinned", False):
+                pc.partner_skin_pinned = True
             pc.name = pet_extra.partner_mask_name(mode)
             pc.state["name"] = pc.name
             pc.state["skin"] = pc.skin
             pc.state["ai_mode"] = pc.ai_mode
             pc.state["partner_mode"] = pc.partner_mode
-            pc.state["partner_skin_pinned"] = False
+            pc.state["partner_skin_pinned"] = True
             pc._tint_cache.clear()
             pc._sprite_cache.clear()
             pc.save_state()
@@ -6829,7 +6847,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setWindowTitle(pet_extra.partner_skin_window_title(pc.name))
             tip = self.findChild(QLabel, "tipLabel")
             if tip is not None:
-                tip.setText("给 %s 换装（毛色不影响面具口吻；点面具换口吻+毛色）：" % pc.name)
+                tip.setText("给 %s 换装（毛色不影响面具口吻；点面具换口吻，已挑毛色保留）：" % pc.name)
             self._refresh()
             try:
                 pc.hint(pet_extra.partner_mask_change_hint(pc.name, mode))

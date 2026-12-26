@@ -59,6 +59,7 @@
 =============================================================
 """
 
+# Modified for the Tuanzi Guide hackathon edition, 26 Dec 2026.
 from __future__ import annotations
 
 import base64
@@ -2214,6 +2215,10 @@ class PetCore:
         # —— v1.5 礼物 / 串门 ——
         self.allow_visit = self._safe_bool(
             self.state.get("allow_visit", True), True)
+        self.guide_profile = os.getenv("TUANZI_GUIDE") == "1"
+        if self.guide_profile and self.state.get("guide_visits_enabled") is not True:
+            # Earlier Guide builds saved the upstream default with discovery disabled.
+            self.allow_visit = False
         try:
             raw_color = self.state.get("pet_color") or PET_COLOR_DEFAULT
             self.pet_color = tuple(
@@ -2236,9 +2241,10 @@ class PetCore:
         self.gift_busy = False         # 礼物送出中互斥（防并发送）
         # 自检 / 界面测试不启动真实网络，避免占用端口或连公共服务器
         # v1.11.0：伙伴也不启动网络——多只伙伴会抢同一个 UDP/TCP 端口
-        self.net_enabled = (bool(persist)
-                            and not self.companion
-                            and not bool(os.environ.get("DESKCAT_NO_NET")))
+        self.net_available = (bool(persist)
+                              and not self.companion
+                              and not bool(os.environ.get("DESKCAT_NO_NET")))
+        self.net_enabled = self.net_available and (not self.guide_profile or self.allow_visit)
         # v1.13.0：稳定 pet_id —— 跨设备记忆靠它认人，首次生成后随 state 持久化
         self.pet_id = str(self.state.get("pet_id") or "").strip()
         if not self.pet_id:
@@ -4522,6 +4528,14 @@ class PetCore:
             elif ev[0] == "net_error":
                 self.hint(ev[1][:22])
 
+    def _update_guide_visits(self):
+        if not self.guide_profile:
+            return
+        self.state["guide_visits_enabled"] = self.allow_visit
+        if self.allow_visit and self.net_available and not self.net_enabled and self.nm:
+            self.nm.start()
+            self.net_enabled = True
+
     def set_allow_visit(self, allow: bool):
         if allow and not pet_extra.life_mode_allows(self.life_mode, "net_room"):
             self.hint(pet_extra.life_mode_notice(self.life_mode, "net_room"))
@@ -4532,6 +4546,7 @@ class PetCore:
                 self.nm.set_allow(self.allow_visit)
         except Exception:
             pass
+        self._update_guide_visits()
         self.state["allow_visit"] = self.allow_visit
         self.save_state()
 
@@ -5552,6 +5567,7 @@ class PetCore:
                     self.nm.set_allow(allow_visit)
             except Exception:
                 pass
+            self._update_guide_visits()
             changed = True
 
         ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
@@ -6652,6 +6668,8 @@ _MAC_OBJC = None
 
 
 def _mac_objc():
+    if os.environ.get("QT_QPA_PLATFORM", "cocoa") != "cocoa":
+        return None
     """懒加载 libobjc，避免无界面自检时碰 AppKit。"""
     global _MAC_OBJC
     if _MAC_OBJC is not None:
@@ -6740,7 +6758,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         QTabWidget, QListWidget, QListWidgetItem, QAbstractItemView, QSlider)
 
     app = QApplication(sys.argv)
-    app.setApplicationName("团子桌宠")
+    guide_enabled = os.getenv("TUANZI_GUIDE") == "1" and not uitest
+    app.setApplicationName("Tuanzi Guide" if guide_enabled else "团子桌宠")
     try:
         _diag_hook_old = sys.excepthook
 
@@ -8830,7 +8849,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             # v2.7.5：一键更新窗口 / 下载状态（窗口用 self 持有，避免被 GC）
             self._upd_win = None
             self._update_dl_state = None
-            if not self.companion:
+            if not self.companion and not guide_enabled:
                 try:
                     self._update_checker = pet_extra.UpdateChecker(
                         pet_extra.REPO_MACOS, APP_VERSION, DATA_DIR)
@@ -11500,6 +11519,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if self._tray_menu is None:
                 return
             self._tray_menu.clear()
+            if guide_enabled:
+                self._tray_menu.addAction("Tuanzi Guide · 团子带路", desk_guide.activate)
+                self._tray_menu.addAction("Pet menu", open_panel)
+                self._tray_menu.addAction("Quit Tuanzi Guide", quit_app)
+                self._tray_menu.addSeparator()
             self._fill_menu(self._tray_menu, tray=True)
 
         def contextMenuEvent(self, e):
@@ -12143,6 +12167,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.close_btn.clicked.connect(self._close)
             head.addWidget(title)
             head.addStretch(1)
+            if guide_enabled:
+                self.guide_btn = QPushButton("屏幕助手 · Screen Guide", self)
+                self.guide_btn.clicked.connect(self._show_guide)
+                head.addWidget(self.guide_btn)
             head.addWidget(self.close_btn)
             root.addLayout(head)
 
@@ -12152,6 +12180,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._buttons = []
             self._page_buttons = {}
             self.rebuild()
+
+        def _show_guide(self):
+            self._close()
+            desk_guide.activate()
 
         # ---------- 外观 ----------
         def paintEvent(self, e):
@@ -13203,6 +13235,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     def open_panel():
         nonlocal panel_win
         try:
+            if guide_enabled and desk_guide.isVisible():
+                desk_guide.close()
             if panel_win is None or not panel_win.isVisible():
                 panel_win = PanelWindow()
             else:
@@ -13493,6 +13527,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     win.show()
     win._sync_timer(force=True)
     win._sync_click_through(force=True)
+
+    if guide_enabled:
+        from guide.panel import Guide
+        desk_guide = Guide(win, open_panel, quit_app)
+        app.setQuitOnLastWindowClosed(False)
+        if "--guide-test" in sys.argv:
+            from guide.smoke import run
+            QTimer.singleShot(100, lambda: run(app, desk_guide))
+        else:
+            QTimer.singleShot(100, desk_guide.activate)
 
     if uitest:
         out = _test_output_dir()

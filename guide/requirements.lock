@@ -1,0 +1,12 @@
+altgraph==0.17.5
+certifi==2026.11.20
+macholib==1.16.4
+packaging==26.4
+paho-mqtt==2.2.0
+pillow==13.0.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pyqt6==6.12.2
+pyqt6-qt6==6.12.1
+pyqt6-sip==13.13.2
+setuptools==84.2.1

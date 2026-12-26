@@ -1,3 +1,13 @@
+# Tuanzi Guide · 团子带路
+
+Shenzhen hackathon branch based on **Tuanzi Desk Pet 2.8.12** (branch `guide-0.4-2812`). [Run the demo, connect a model or build the Mac app](GUIDE.md).
+
+团子可以识别窗口里的文字，帮你找按钮。试试打乱茶单，输入「大杯珍珠奶茶，无糖，少冰」，看看团子能不能跳到正确的位置。体验菜单不会真的下单。
+
+Run `./build_guide.sh` to build this edition. The original project’s README follows.
+
+---
+
 # 团子桌宠（Tuanzi Desk Pet）· macOS 版
 
 <img src="assets/icon_1024.png" alt="团子" width="140" align="right">

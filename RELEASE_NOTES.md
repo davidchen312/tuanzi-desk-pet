@@ -1,6 +1,6 @@
-## 团子桌宠 v2.8.8
+## 团子桌宠 v2.8.9
 
-新增跨设备存档导出 / 导入，Mac 与 Windows 之间可以接着养同一只团子。
+新增跨设备存档导出 / 导入，Mac 与 Windows 之间可以接着养同一只团子；顺手修复 Windows 自检在不同时区下的时段断言。
 
 ### 本次新增
 - **存档导出 / 导入（`.tzsave`）**：
@@ -15,9 +15,9 @@
 - Windows 与 Mac 双端创作工坊（人格卡 / 调色皮肤 / 小剧场，含分享码）；面具本色浓淡三档；隐蔽开发者模式；团子手账 / 月底明信片、面具伙伴互聊、175 款皮肤获得理由、团子心情天气、四种系统模式真裁剪。
 
 ### 兼容与校验
-- Mac `--selftest`、Win 编译与 `v2.8.8 checks`、双端共享层与工作流对齐全通过；真实存档导出→导入冒烟测试通过。
+- Mac `--selftest`、Win 编译与 `v2.8.9 checks`、双端共享层与工作流对齐全通过；真实存档导出→导入冒烟测试通过。
 - 当前 macOS 发布包为 **arm64（Apple Silicon）**；Intel Mac 的 x64 包待 CI 恢复后补发，请勿按旧说明下载不存在的文件。
 
 ### 安装
-- **macOS arm64（Apple Silicon）**：`TuanziPet-2.8.8-macOS-arm64.dmg`（或 `TuanziPet-2.8.8-macOS-arm64-app.zip`）
+- **macOS arm64（Apple Silicon）**：`TuanziPet-2.8.9-macOS-arm64.dmg`（或 `TuanziPet-2.8.9-macOS-arm64-app.zip`）
 - **Windows**：推荐 MSI / 绿色版（免证书）；MSIX 需先装 `TuanziPet-Cert.cer` 到「受信任人」。

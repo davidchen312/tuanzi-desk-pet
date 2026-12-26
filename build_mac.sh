@@ -24,7 +24,7 @@ set -euo pipefail
 
 APP_NAME="团子桌宠"
 BUNDLE_ID="com.deskcat.pet"
-APP_VERSION="2.8.8"
+APP_VERSION="2.8.9"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"

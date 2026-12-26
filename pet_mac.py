@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.11"
+APP_VERSION = "2.8.12"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -6229,20 +6229,6 @@ class PetCore:
                        (x + r - 1, y - r // 2),
                        (x, y + r)], fill=col)
         canvas.alpha_composite(layer)
-
-    def _draw_gaze_eyes(self, canvas, px, py, sw, sh, gx, gy):
-        """在双眼上叠一点暖色高光，朝光标方向移动，像眼珠在转。"""
-        if not sw or not sh:
-            return
-        d = ImageDraw.Draw(canvas)
-        r = max(2, int(sc(2.6)))
-        ox = int(gx * sc(3.2))
-        oy = int(gy * sc(2.2))
-        for ex, ey in ((0.31, 0.40), (0.71, 0.385)):
-            x = px + int(sw * ex) + ox
-            y = py + int(sh * ey) + oy
-            d.ellipse([x - r, y - r, x + r, y + r],
-                      fill=(255, 244, 210, 215))
 
     def _draw_weather_prop(self, canvas, cx, cat_top, sw, sh):
         """v2.8.0：查到下雨撑小伞，下雪戴小毛线帽。"""
@@ -15222,6 +15208,9 @@ def _selftest_body():
             "伙伴关系图", "桌边值班表", "派伙伴出差", "伙伴合影"} <= _cat
     assert hasattr(core, "save_partner_trips")
     print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
+    assert pet_extra.eye_dot_checks(os.path.dirname(os.path.abspath(__file__)))
+    assert not hasattr(core, "_draw_gaze_eyes")
+    print("  v2.8.12 checks: 眼内白点已清除 OK")
 
 
 def _write_reset_state():

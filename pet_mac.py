@@ -2108,6 +2108,10 @@ class PetCore:
         # v2.8.4 灵感 4：面具本色浓淡（淡雅 / 标准 / 鲜亮）
         self.persona_tint_level = pet_extra.normalize_persona_tint_level(
             self.state.get("persona_tint_level", "vivid"))
+        # v2.8.12：材质手感可由设置指定（空串 = 按皮肤自动选）
+        _cm = str(self.state.get("custom_skin_material", "") or "").strip().lower()
+        self.custom_skin_material = (
+            _cm if _cm in pet_extra.SKIN_MATERIALS else "")
         self.eco_mode = self._safe_bool(
             self.state.get("eco_mode", CFG["eco_mode"]),
             bool(CFG["eco_mode"]))
@@ -2722,6 +2726,7 @@ class PetCore:
                 # v2.8.4：隐蔽开发者模式（解锁所有功能与隐藏皮肤）
                 "dev_mode": bool(self.dev_mode),
                 "persona_tint_level": self.persona_tint_level,
+                "custom_skin_material": self.custom_skin_material,
                 "eco_mode": bool(self.eco_mode),
                 # v1.5：AI 模式 / 礼物 / 串门
                 "ai_mode": self.ai_mode,
@@ -5515,6 +5520,17 @@ class PetCore:
             if _tl != self.persona_tint_level:
                 self.persona_tint_level = _tl
                 self.state["persona_tint_level"] = _tl
+                self._tint_cache.clear()
+                self._sprite_cache.clear()
+                changed = True
+
+        if "custom_skin_material" in values:
+            _mat = str(values.get("custom_skin_material") or "").strip().lower()
+            if _mat not in pet_extra.SKIN_MATERIALS:
+                _mat = ""
+            if _mat != self.custom_skin_material:
+                self.custom_skin_material = _mat
+                self.state["custom_skin_material"] = _mat
                 self._tint_cache.clear()
                 self._sprite_cache.clear()
                 changed = True
@@ -9226,6 +9242,23 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             tint_box.currentIndexChanged.connect(
                 lambda _i: self._apply_settings_values(
                     {"persona_tint_level": tint_box.currentData()}))
+            # v2.8.12：材质手感选择（绒/瓷/果冻/玻璃/金属），「自动」按皮肤默认
+            mat_box = QComboBox()
+            mat_box.addItem("自动（按皮肤）", "")
+            for _mk in pet_extra.SKIN_MATERIAL_ORDER:
+                _mv = pet_extra.SKIN_MATERIALS[_mk]
+                mat_box.addItem(_mv["label"], _mk)
+            _cur_mat = getattr(self.core, "custom_skin_material", "") or ""
+            _mi = mat_box.findData(_cur_mat)
+            if _mi >= 0:
+                mat_box.setCurrentIndex(_mi)
+            mat_box.setToolTip(
+                "材质只影响抚摸反馈与极淡的顶缘光泽；选「绒」完全无高光。"
+                "高光不会再在脸上形成白点或灰斑。")
+            misc_form.addRow("材质手感", mat_box)
+            mat_box.currentIndexChanged.connect(
+                lambda _i: self._apply_settings_values(
+                    {"custom_skin_material": mat_box.currentData()}))
             outer.addWidget(misc_group)
 
             # v2.8.8：跨设备存档导出 / 导入（默认不含 AI 密钥）
@@ -9591,6 +9624,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "auto_walk": walk_check.isChecked(),
                     "life_mode": life_box.currentData(),
                     "persona_tint_level": tint_box.currentData(),
+                    "custom_skin_material": mat_box.currentData(),
                     "eco_mode": eco_check.isChecked(),
                     "ai_mode": (mode_box.currentData()
                                 if _ai_allowed else self.core.ai_mode),
@@ -9683,6 +9717,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 # 明确反馈，避免「点了没反应」的错觉
                 self.core.hint("面具本色已调为「%s」" % (
                     pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv]))
+            if "custom_skin_material" in values:
+                _mat = self.core.custom_skin_material
+                _label = ("自动" if not _mat else
+                          pet_extra.SKIN_MATERIALS[_mat]["label"])
+                self.core.hint("材质手感已调为「%s」" % _label)
             if chat is not None:
                 chat.setWindowTitle(self.core.chat_title())
             self._sync_click_through(force=True)
@@ -15208,9 +15247,9 @@ def _selftest_body():
             "伙伴关系图", "桌边值班表", "派伙伴出差", "伙伴合影"} <= _cat
     assert hasattr(core, "save_partner_trips")
     print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
-    assert pet_extra.eye_dot_checks(os.path.dirname(os.path.abspath(__file__)))
+    assert pet_extra.face_gloss_checks()
     assert not hasattr(core, "_draw_gaze_eyes")
-    print("  v2.8.12 checks: 脸上白点已清除 OK")
+    print("  v2.8.12 checks: 材质高光无脸部白点 OK")
 
 
 def _write_reset_state():

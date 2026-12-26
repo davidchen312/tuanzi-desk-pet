@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.9"
+APP_VERSION = "2.8.10"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -6657,6 +6657,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 
     app = QApplication(sys.argv)
     app.setApplicationName("团子桌宠")
+    try:
+        _diag_hook_old = sys.excepthook
+
+        def _diag_hook(_t, _v, _tb):
+            try:
+                pet_extra.diag_log(DATA_DIR, "未捕获异常",
+                                   "%s: %s" % (_t.__name__, _v))
+            except Exception:
+                pass
+            _diag_hook_old(_t, _v, _tb)
+
+        sys.excepthook = _diag_hook
+    except Exception:
+        pass
 
     def quit_app():
         # 聊天 / 礼物窗的 closeEvent 会忽略关闭请求（改为隐藏），
@@ -9022,8 +9036,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             archive_row = QHBoxLayout()
             export_btn = QPushButton("导出存档…")
             import_btn = QPushButton("导入存档…")
+            diag_btn = QPushButton("导出诊断信息")
             archive_row.addWidget(export_btn)
             archive_row.addWidget(import_btn)
+            archive_row.addWidget(diag_btn)
             archive_form.addRow(archive_row)
             archive_hint = QLabel(
                 "导出 .tzsave 可带到另一台电脑继续养；默认不含 AI 密钥。"
@@ -9082,8 +9098,29 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 except Exception as exc:
                     QMessageBox.warning(dlg, "导入失败", str(exc)[:140])
 
+            def _do_export_diag():
+                from PyQt6.QtWidgets import QFileDialog
+                _rep = pet_extra.diagnostic_report(DATA_DIR, APP_VERSION)
+                _txt = pet_extra.diagnostic_text(_rep)
+                default = os.path.join(
+                    os.path.expanduser("~"), "团子诊断-%s.txt" % (
+                        datetime.datetime.now().strftime("%Y%m%d-%H%M")))
+                path, _ = QFileDialog.getSaveFileName(
+                    dlg, "导出诊断信息", default, "文本文件 (*.txt)")
+                if not path:
+                    return
+                try:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(_txt)
+                    QMessageBox.information(
+                        dlg, "诊断信息已导出",
+                        "已保存到：\n%s\n\n可直接把这份文本发给开发者排查。" % path)
+                except Exception as exc:
+                    QMessageBox.warning(dlg, "导出失败", str(exc)[:140])
+
             export_btn.clicked.connect(_do_export_archive)
             import_btn.clicked.connect(_do_import_archive)
+            diag_btn.clicked.connect(_do_export_diag)
 
             ai_group = QGroupBox("AI 聊天")
             ai_form = QFormLayout(ai_group)
@@ -9451,6 +9488,107 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._sync_click_through(force=True)
             self._sync_timer(force=True)
             self.update_tray()
+
+        def show_feature_catalog(self):
+            """v2.8.10：功能总览——搜索并直达所有功能入口。"""
+            from PyQt6.QtWidgets import QListWidget, QListWidgetItem
+            _catalog_hints = {
+                "喂食 / 逗一逗 / 摸摸": ("喂食",),
+                "聊天与人格模式": ("换个话题", "聊天"),
+                "便当菜单": ("便当菜单",),
+                "桌边小纸条": ("小纸条",),
+                "待办提醒": ("待办提醒",),
+                "175 款皮肤图鉴": ("图鉴",),
+                "自制皮肤导入": ("导入皮肤",),
+                "里世界人格大厅": ("里世界",),
+                "召唤面具伙伴": ("召唤新伙伴",),
+                "团子今天的状态": ("团子今天的状态",),
+                "小窝缩略图": ("小窝", "地图"),
+                "心情日记": ("看心情日记",),
+                "团子的记忆 / 日记": ("团子的记忆", "团子的日记"),
+                "羁绊档案": ("羁绊",),
+                "我们的故事": ("我们的故事",),
+                "今日团子手账": ("今日团子手账", "手账"),
+                "月底明信片": ("月底明信片",),
+                "创作工坊": ("创作工坊",),
+                "导入工坊分享码": ("导入工坊分享码",),
+                "导出表情包": ("导出表情包",),
+                "月度陪伴报告": ("月度陪伴报告",),
+                "串门暗号房间": ("串门", "暗号"),
+                "系统模式": ("系统模式",),
+                "检查更新": ("检查更新",),
+                "功能总览": ("功能总览",),
+            }
+
+            def _collect_actions(menu):
+                out = []
+                try:
+                    for _a in menu.actions():
+                        if _a.menu():
+                            out.extend(_collect_actions(_a.menu()))
+                        elif _a.text():
+                            out.append(_a)
+                except Exception:
+                    pass
+                return out
+
+            def _launch(name):
+                _acts = _collect_actions(getattr(self, "_menu_root", None))
+                for _kw in _catalog_hints.get(name, ()):
+                    for _a in _acts:
+                        if _kw in _a.text() and _a.isEnabled():
+                            try:
+                                _a.trigger()
+                                return
+                            except Exception:
+                                pass
+                self.open_settings()
+
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("团子功能总览")
+            dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
+            try:
+                dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.core.topmost)
+            except Exception:
+                pass
+            root = QVBoxLayout(dlg)
+            search = QLineEdit()
+            search.setPlaceholderText("搜功能，例如：手账、工坊、存档、浓淡、开发者…")
+            lst = QListWidget()
+            lst.setAlternatingRowColors(True)
+
+            def _fill(q=""):
+                lst.clear()
+                for _g, _n, _d in pet_extra.feature_catalog_filter(q):
+                    it = QListWidgetItem("%s ｜ %s  ——  %s" % (_g, _n, _d))
+                    it.setData(Qt.ItemDataRole.UserDataRole, _n)
+                    lst.addItem(it)
+
+            search.textChanged.connect(_fill)
+            _fill("")
+            btns = QHBoxLayout()
+            go = QPushButton("前往所选功能")
+            close = QPushButton("关闭")
+            btns.addStretch(1)
+            btns.addWidget(go)
+            btns.addWidget(close)
+            root.addWidget(search)
+            root.addWidget(lst)
+            root.addLayout(btns)
+
+            def _go():
+                _it = lst.currentItem()
+                if _it is None:
+                    return
+                _name = _it.data(Qt.ItemDataRole.UserDataRole)
+                dlg.accept()
+                _launch(_name)
+
+            go.clicked.connect(_go)
+            close.clicked.connect(dlg.reject)
+            lst.itemDoubleClicked.connect(lambda _it: _go())
+            dlg.resize(640, 460)
+            dlg.exec()
 
         def open_settings(self):
             self._dialog_open = True
@@ -10750,10 +10888,32 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_postcard = QAction("月底明信片…", m)
             act_postcard.triggered.connect(self.show_month_postcard)
             m.addAction(act_postcard)
-            # v2.8.4 灵感 5：团子今天的心情天气
+            # v2.8.4 灵感 5 / v2.8.10：团子今天的心情天气 + 在场面具伙伴的专属反应
+            def _show_mood_weather():
+                _txt = self.core.mood_weather()["text"]
+                try:
+                    _modes = []
+                    for _r in (partners.roster if partners else None) or []:
+                        _pc = partners.cores.get(_r.get("skin")) if _r.get("skin") else None
+                        if _pc is None:
+                            continue
+                        _pm = (getattr(_pc, "partner_mode", "")
+                               or getattr(_pc, "ai_mode", ""))
+                        if _pm in pet_extra.MODE_SKIN_UI_ORDER:
+                            _modes.append(_pm)
+                    if _modes:
+                        _w = (self.core.journal_weather
+                              if self.core.journal_weather_date == datetime.date.today().isoformat()
+                              else "")
+                        _sel = random.choice(_modes)
+                        _txt += "  " + pet_extra.partner_weather_mood_reaction(
+                            _sel, _w, self.core.mood, self.core.asleep)["text"]
+                except Exception:
+                    pass
+                self.core.hint(_txt)
+
             act_mood_w = QAction("团子今天的状态…", m)
-            act_mood_w.triggered.connect(
-                lambda: self.core.hint(self.core.mood_weather()["text"]))
+            act_mood_w.triggered.connect(_show_mood_weather)
             m.addAction(act_mood_w)
 
             # —— v1.11.0：检查更新 ——
@@ -10811,6 +10971,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 game_hint.setEnabled(False)
                 game_menu.addAction(game_hint)
 
+            self._menu_root = m
+            act_catalog = QAction("功能总览…", m)
+            act_catalog.triggered.connect(self.show_feature_catalog)
+            m.addAction(act_catalog)
             act_settings = QAction("设置…", m)
             act_settings.triggered.connect(self.open_settings)
             m.addAction(act_settings)
@@ -12768,6 +12932,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             _lines = pet_extra.partner_chatter_line(_modes)
             if not _lines:
                 return
+            # v2.8.10：第一句按当前天气 × 主猫心情换成该人格的专属反应
+            _w = (core.journal_weather
+                  if core.journal_weather_date == datetime.date.today().isoformat()
+                  else "")
+            _sel = random.choice(_modes)
+            _react = pet_extra.partner_weather_mood_reaction(
+                _sel, _w, core.mood, core.asleep)
+            _lines[0] = {"name": _react["name"], "mode": _sel,
+                         "line": _react["line"]}
             for _e in _lines:
                 core.group_chat_pending.append((_e["name"], _e["line"]))
             core._chat_log("「%s 和 %s 悄悄聊了起来」" % (
@@ -14561,6 +14734,10 @@ def _selftest_body():
     _pm_vivid = _pc_tint._companion_mask_mult()
     assert _pm_soft and _pm_vivid and _pm_soft != _pm_vivid
     print("  v2.8.4 checks: 面具本色浓淡三档 OK")
+    assert pet_extra.partner_weather_mood_checks()
+    print("  v2.8.10 checks: 面具伙伴天气心情差异化反应 OK")
+    assert pet_extra.diagnostic_checks() and pet_extra.feature_catalog_checks()
+    print("  v2.8.10 checks: 一键诊断信息 + 功能总览 OK")
     assert pet_extra.save_archive_checks()
     print("  v2.8.8 checks: 跨设备存档导出/导入 OK")
     assert pet_extra.pet_mood_weather_checks()

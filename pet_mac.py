@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.7"
+APP_VERSION = "2.8.8"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -9016,6 +9016,75 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     {"persona_tint_level": tint_box.currentData()}))
             outer.addWidget(misc_group)
 
+            # v2.8.8：跨设备存档导出 / 导入（默认不含 AI 密钥）
+            archive_group = QGroupBox("存档与跨设备迁移")
+            archive_form = QFormLayout(archive_group)
+            archive_row = QHBoxLayout()
+            export_btn = QPushButton("导出存档…")
+            import_btn = QPushButton("导入存档…")
+            archive_row.addWidget(export_btn)
+            archive_row.addWidget(import_btn)
+            archive_form.addRow(archive_row)
+            archive_hint = QLabel(
+                "导出 .tzsave 可带到另一台电脑继续养；默认不含 AI 密钥。"
+                "导入会自动备份并合并进度（数值取高、收集取并集），完成后重启生效。")
+            archive_hint.setWordWrap(True)
+            archive_form.addRow(archive_hint)
+            outer.addWidget(archive_group)
+
+            def _do_export_archive():
+                from PyQt6.QtWidgets import QFileDialog
+                default = os.path.join(
+                    os.path.expanduser("~"),
+                    "团子存档-%s%s" % (
+                        datetime.datetime.now().strftime("%Y%m%d-%H%M"),
+                        pet_extra.SAVE_ARCHIVE_EXT))
+                path, _ = QFileDialog.getSaveFileName(
+                    dlg, "导出团子存档", default, "团子存档 (*.tzsave)")
+                if not path:
+                    return
+                if not path.endswith(pet_extra.SAVE_ARCHIVE_EXT):
+                    path += pet_extra.SAVE_ARCHIVE_EXT
+                try:
+                    self.core.save_state()
+                    res = pet_extra.save_archive_export(DATA_DIR, path)
+                    QMessageBox.information(
+                        dlg, "存档已导出",
+                        "共打包 %d 项，保存在：\n%s\n\n默认不含 AI 密钥。" % (
+                            res["count"], path))
+                except Exception as exc:
+                    QMessageBox.warning(dlg, "导出失败", str(exc)[:140])
+
+            def _do_import_archive():
+                from PyQt6.QtWidgets import QFileDialog
+                path, _ = QFileDialog.getOpenFileName(
+                    dlg, "导入团子存档", os.path.expanduser("~"),
+                    "团子存档 (*.tzsave)")
+                if not path:
+                    return
+                reply = QMessageBox.question(
+                    dlg, "导入存档",
+                    "会将存档包合并进当前团子（进度取高、收集取并集），"
+                    "并先自动备份现有存档。确定继续吗？",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+                try:
+                    res = pet_extra.save_archive_import(path, DATA_DIR)
+                    self.core.state = self.core._load_state()
+                    self.core.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                    self.update_tray()
+                    QMessageBox.information(
+                        dlg, "导入完成",
+                        "已合并 %d 项存档。\n原存档备份在：%s\n\n"
+                        "重启团子桌宠后所有内容完全生效。" % (
+                            res["count"], res["backup_dir"]))
+                except Exception as exc:
+                    QMessageBox.warning(dlg, "导入失败", str(exc)[:140])
+
+            export_btn.clicked.connect(_do_export_archive)
+            import_btn.clicked.connect(_do_import_archive)
+
             ai_group = QGroupBox("AI 聊天")
             ai_form = QFormLayout(ai_group)
             provider_box = QComboBox()
@@ -14492,6 +14561,8 @@ def _selftest_body():
     _pm_vivid = _pc_tint._companion_mask_mult()
     assert _pm_soft and _pm_vivid and _pm_soft != _pm_vivid
     print("  v2.8.4 checks: 面具本色浓淡三档 OK")
+    assert pet_extra.save_archive_checks()
+    print("  v2.8.8 checks: 跨设备存档导出/导入 OK")
     assert pet_extra.pet_mood_weather_checks()
     core.journal_weather = "晴"
     core.journal_weather_date = datetime.date.today().isoformat()

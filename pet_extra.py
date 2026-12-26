@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.7"
+APP_VERSION = "2.8.8"
 
 # =============================================================
 #  通用小工具
@@ -7246,4 +7246,367 @@ def pet_mood_weather_checks():
     assert pet_mood_weather("小雨") == pet_mood_weather("小雨"), "状态须稳定"
     assert len({pet_mood_weather(w)["label"]
                 for w in ("小雨", "中雪", "晴", "多云", "大风")}) == 5
+    return True
+
+
+# =============================================================
+#  v2.8.8：跨设备存档导出 / 导入（Mac <-> Win 同源）
+# =============================================================
+SAVE_ARCHIVE_MAGIC = "TZSAVE1"
+SAVE_ARCHIVE_EXT = ".tzsave"
+SAVE_ARCHIVE_MAX_BYTES = 200 * 1024 * 1024
+# 参与导出/导入的受管文件（不含密钥与运行态）
+SAVE_EXPORT_FILES = (
+    "state.json", "journal.json", "study.json", "social.json",
+    "memory.json", "diary.json", "friends.json", "otherworld_bonds.json",
+    "custom_personas.json", "skits.json", "companion_policy.json",
+)
+SAVE_EXPORT_DIRS = ("custom_skins", "partners", "journal", "gifts")
+SAVE_PRIVATE_FILES = ("ai.json",)  # 含 API Key，默认不导出
+SAVE_UNION_STATE_KEYS = (
+    "milestones", "skin_origins_got", "skin_origin_events", "reminders",
+    "unlocked_skins", "skin_colors",
+)
+SAVE_MAX_STATE_KEYS = (
+    "bond", "snacks", "satiety", "checkin_streak", "best_checkin_streak",
+    "saved_at", "water_today",
+)
+SAVE_UNION_ITEM_KEYS = ("t", "day", "name", "title", "id")
+SAVE_STATE_KEEP_LOCAL_KEYS = ("pet_id", "x", "y")
+
+
+def _save_safe_rel(rel):
+    """白名单校验存档包内相对路径，阻止 zip-slip 与越权文件。"""
+    if not isinstance(rel, str) or not rel or "\\" in rel:
+        return False
+    if rel.startswith("/") or ".." in rel.split("/"):
+        return False
+    parts = rel.split("/")
+    if any(p.startswith(".") or not p for p in parts):
+        return False
+    if len(parts) == 1:
+        return rel in SAVE_EXPORT_FILES or rel in SAVE_PRIVATE_FILES
+    if len(parts) == 2 and parts[0] in SAVE_EXPORT_DIRS:
+        return True
+    return False
+
+
+def _save_read_json(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _save_write_json(path, obj):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _save_item_key(item):
+    if isinstance(item, dict):
+        for k in SAVE_UNION_ITEM_KEYS:
+            if k in item:
+                v = item[k]
+                if isinstance(v, (str, int, float, bool)) or v is None:
+                    return (k, json.dumps(v, ensure_ascii=False, sort_keys=True))
+    try:
+        return ("__raw__", json.dumps(item, ensure_ascii=False, sort_keys=True))
+    except Exception:
+        return ("__raw__", repr(item))
+
+
+def _save_dedup_list(old, new):
+    """按时间戳/名称等稳定键合并记录列表，保留本地顺序并追加新条目。"""
+    if not isinstance(old, list):
+        old = []
+    if not isinstance(new, list):
+        new = []
+    seen = {_save_item_key(x) for x in old}
+    out = list(old)
+    for item in new:
+        k = _save_item_key(item)
+        if k not in seen:
+            seen.add(k)
+            out.append(item)
+    return out
+
+
+def merge_save_state(local, incoming):
+    """合并两份 state.json：进度只增不减、收集品取并集、设置以导入为准。"""
+    if not isinstance(local, dict):
+        local = {}
+    if not isinstance(incoming, dict):
+        incoming = {}
+    out = dict(local)
+    for k, v in incoming.items():
+        if k in SAVE_STATE_KEEP_LOCAL_KEYS:
+            continue
+        old = out.get(k)
+        if k in SAVE_UNION_STATE_KEYS:
+            if isinstance(old, list) and isinstance(v, list):
+                out[k] = _save_dedup_list(old, v)
+            elif isinstance(old, list):
+                out[k] = old
+            else:
+                out[k] = v
+            continue
+        if isinstance(old, dict) and isinstance(v, dict):
+            merged = dict(old)
+            for dk, dv in v.items():
+                dov = merged.get(dk)
+                if (isinstance(dov, (int, float)) and not isinstance(dov, bool)
+                        and isinstance(dv, (int, float)) and not isinstance(dv, bool)):
+                    merged[dk] = max(dov, dv)
+                else:
+                    merged[dk] = dv
+            out[k] = merged
+            continue
+        if (k in SAVE_MAX_STATE_KEYS
+                and isinstance(old, (int, float)) and not isinstance(old, bool)
+                and isinstance(v, (int, float)) and not isinstance(v, bool)):
+            out[k] = max(old, v)
+            continue
+        if k == "first_seen":
+            try:
+                out[k] = min(float(old), float(v))
+            except Exception:
+                out[k] = v
+            continue
+        if isinstance(old, list) and isinstance(v, list):
+            out[k] = _save_dedup_list(old, v)
+            continue
+        out[k] = v
+    return out
+
+
+def save_archive_collect(data_dir, include_private=False):
+    """列出需要打包的 (相对路径, 绝对路径)。"""
+    allowed = set(SAVE_EXPORT_FILES)
+    if include_private:
+        allowed.update(SAVE_PRIVATE_FILES)
+    items = []
+    for name in sorted(allowed):
+        p = os.path.join(data_dir, name)
+        if os.path.isfile(p):
+            items.append((name, p))
+    for dname in SAVE_EXPORT_DIRS:
+        dpath = os.path.join(data_dir, dname)
+        if not os.path.isdir(dpath):
+            continue
+        try:
+            entries = sorted(os.listdir(dpath))
+        except Exception:
+            continue
+        for fn in entries:
+            if fn.startswith(".") or fn.endswith(".tmp"):
+                continue
+            full = os.path.join(dpath, fn)
+            if os.path.isfile(full) and _save_safe_rel(dname + "/" + fn):
+                items.append((dname + "/" + fn, full))
+    return items
+
+
+def save_archive_export(data_dir, out_path, include_private=False):
+    """导出跨设备存档包（zip + manifest）；默认不含 AI 密钥。"""
+    import zipfile
+    import datetime
+    import hashlib
+    items = save_archive_collect(data_dir, include_private)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+    files = []
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for rel, full in items:
+            try:
+                with open(full, "rb") as f:
+                    raw = f.read()
+            except Exception:
+                continue
+            zf.writestr("data/" + rel, raw)
+            files.append({
+                "path": rel, "size": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest()[:16],
+            })
+        manifest = {
+            "magic": SAVE_ARCHIVE_MAGIC,
+            "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "platform": "mac" if sys.platform == "darwin" else (
+                "win" if sys.platform == "win32" else sys.platform),
+            "version": "2.8.8",
+            "include_private": bool(include_private),
+            "files": files,
+        }
+        zf.writestr("manifest.json", json.dumps(
+            manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return {"path": out_path, "count": len(files),
+            "bytes": os.path.getsize(out_path), "manifest": manifest}
+
+
+def save_archive_inspect(archive_path):
+    """校验存档包并返回 manifest；非法包抛 ValueError。"""
+    import zipfile
+    if not os.path.isfile(archive_path):
+        raise ValueError("存档文件不存在")
+    if os.path.getsize(archive_path) > SAVE_ARCHIVE_MAX_BYTES:
+        raise ValueError("存档包过大")
+    try:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            raw = zf.read("manifest.json")
+            m = json.loads(raw.decode("utf-8"))
+            names = zf.namelist()
+    except Exception:
+        raise ValueError("不是有效的团子存档包")
+    if not isinstance(m, dict) or m.get("magic") != SAVE_ARCHIVE_MAGIC:
+        raise ValueError("存档包版本不识别")
+    files = m.get("files")
+    if not isinstance(files, list):
+        raise ValueError("存档包清单损坏")
+    for entry in files:
+        rel = entry.get("path") if isinstance(entry, dict) else None
+        if not _save_safe_rel(rel) or "data/" + rel not in names:
+            raise ValueError("存档包包含非法路径")
+    return m
+
+
+def save_archive_import(archive_path, data_dir, backup=True):
+    """导入存档包：先备份现有存档，再按字段/记录合并；返回统计。"""
+    import zipfile
+    import shutil
+    import datetime
+    m = save_archive_inspect(archive_path)
+    backup_dir = ""
+    if backup:
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup_dir = os.path.join(data_dir, "backups", "before_import_" + stamp)
+        os.makedirs(backup_dir, exist_ok=True)
+        for rel, full in save_archive_collect(data_dir, include_private=True):
+            try:
+                dst = os.path.join(backup_dir, rel.replace("/", "_"))
+                shutil.copy2(full, dst)
+            except Exception:
+                pass
+    applied = 0
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for entry in m["files"]:
+            rel = entry["path"]
+            if not _save_safe_rel(rel):
+                continue
+            raw = zf.read("data/" + rel)
+            target = os.path.join(data_dir, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+            if rel == "state.json":
+                try:
+                    inc = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    continue
+                loc = _save_read_json(target, {})
+                _save_write_json(target, merge_save_state(loc, inc))
+                applied += 1
+                continue
+            if rel.endswith(".json"):
+                try:
+                    inc = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    continue
+                loc = _save_read_json(target, None)
+                if isinstance(loc, list) and isinstance(inc, list):
+                    _save_write_json(target, _save_dedup_list(loc, inc))
+                elif isinstance(loc, dict) and isinstance(inc, dict):
+                    merged = dict(loc)
+                    merged.update(inc)
+                    _save_write_json(target, merged)
+                else:
+                    with open(target, "wb") as f:
+                        f.write(raw)
+                applied += 1
+                continue
+            with open(target, "wb") as f:
+                f.write(raw)
+            applied += 1
+    return {"count": applied, "backup_dir": backup_dir,
+            "include_private": bool(m.get("include_private")),
+            "manifest": m}
+
+
+def _save_archive_verify_no_secret(path):
+    """校验导出包未混入 AI 密钥，且路径都在白名单内。"""
+    import zipfile
+    with zipfile.ZipFile(path, "r") as zf:
+        names = zf.namelist()
+        assert "data/ai.json" not in names
+        for n in names:
+            if n == "manifest.json":
+                continue
+            assert n.startswith("data/") and _save_safe_rel(n[5:]), n
+
+
+def save_archive_checks():
+    import tempfile
+    import shutil
+    import datetime
+    d1 = tempfile.mkdtemp(prefix="tzsave_a_")
+    d2 = tempfile.mkdtemp(prefix="tzsave_b_")
+    try:
+        st1 = {"name": "团子", "pet_id": "id-A", "bond": 40,
+               "x": 11, "y": 22, "stats": {"feeds": 10, "pets": 3},
+               "skin_origins_got": ["原色", "初见粉"],
+               "milestones": ["feed_10"]}
+        st2 = {"name": "团子", "pet_id": "id-B", "bond": 90,
+               "x": 99, "y": 99, "stats": {"feeds": 5, "plays": 2},
+               "skin_origins_got": ["初见粉", "冰蓝"],
+               "milestones": ["day_7"]}
+        _save_write_json(os.path.join(d1, "state.json"), st1)
+        _save_write_json(os.path.join(d1, "memory.json"),
+                         [{"t": 100, "text": "旧记忆"}, {"t": 200, "text": "共同记忆"}])
+        _save_write_json(os.path.join(d1, "skits.json"),
+                         [{"title": "小剧场一", "acts": []}])
+        os.makedirs(os.path.join(d1, "custom_skins"), exist_ok=True)
+        with open(os.path.join(d1, "custom_skins", "测试.png"), "wb") as f:
+            f.write(b"FAKEPNG")
+        with open(os.path.join(d1, "ai.json"), "w", encoding="utf-8") as f:
+            f.write('{"api_key": "SECRET"}')
+
+        out = os.path.join(tempfile.gettempdir(),
+                           "tzsave_check_%s%s" % (
+                               datetime.datetime.now().strftime("%H%M%S%f"),
+                               SAVE_ARCHIVE_EXT))
+        try:
+            r = save_archive_export(d1, out)
+            assert r["count"] >= 4, r["count"]
+            _save_archive_verify_no_secret(out)
+            _save_write_json(os.path.join(d2, "state.json"), st2)
+            _save_write_json(os.path.join(d2, "memory.json"),
+                             [{"t": 200, "text": "共同记忆"}, {"t": 300, "text": "新记忆"}])
+            res = save_archive_import(out, d2)
+            assert res["count"] >= 4
+            assert os.path.isdir(res["backup_dir"])
+            merged = _save_read_json(os.path.join(d2, "state.json"), {})
+            assert merged["pet_id"] == "id-B" and merged["bond"] == 90
+            assert merged["x"] == 99 and merged["y"] == 99
+            assert merged["stats"]["feeds"] == 10 and merged["stats"]["plays"] == 2
+            assert set(merged["skin_origins_got"]) == {"原色", "初见粉", "冰蓝"}
+            assert set(merged["milestones"]) == {"feed_10", "day_7"}
+            mem = _save_read_json(os.path.join(d2, "memory.json"), [])
+            assert len(mem) == 3 and {x["t"] for x in mem} == {100, 200, 300}
+            assert os.path.isfile(os.path.join(d2, "custom_skins", "测试.png"))
+            assert not os.path.exists(os.path.join(d2, "ai.json"))
+            bad = out + ".bad"
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write("not a zip")
+            try:
+                save_archive_inspect(bad)
+                assert False, "非法包应被拒绝"
+            except ValueError:
+                pass
+            os.remove(bad)
+        finally:
+            if os.path.exists(out):
+                os.remove(out)
+    finally:
+        shutil.rmtree(d1, ignore_errors=True)
+        shutil.rmtree(d2, ignore_errors=True)
     return True

@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.10"
+APP_VERSION = "2.8.11"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2423,6 +2423,18 @@ class PetCore:
         self.journal_weather = str(self.state.get("journal_weather", "") or "")
         self.journal_weather_date = str(
             self.state.get("journal_weather_date", "") or "")
+        # v2.8.11：气象皮肤开关、桌边值班表、伙伴出差记录
+        self.weather_skin_enabled = bool(
+            self.state.get("weather_skin_enabled", False))
+        self.partner_duties = dict(self.state.get("partner_duties") or {})
+        try:
+            with open(os.path.join(DATA_DIR, "partner_trips.json"),
+                      encoding="utf-8") as _f:
+                self.partner_trips = json.load(_f)
+            if not isinstance(self.partner_trips, dict):
+                self.partner_trips = {}
+        except Exception:
+            self.partner_trips = {}
         # v2.8.4 灵感 3：175 款皮肤获得理由（事件点亮，不限制自由换肤）
         _got0 = self.state.get("skin_origins_got")
         if _got0 is None:
@@ -2627,6 +2639,45 @@ class PetCore:
         self.state["saved_at"] = now
         self._last_t = now
 
+    def save_partner_trips(self):
+        """v2.8.11：伙伴出差记录单独落盘，并纳入存档包导出。"""
+        if not self.persist:
+            return
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(os.path.join(DATA_DIR, "partner_trips.json"),
+                      "w", encoding="utf-8") as _f:
+                json.dump(getattr(self, "partner_trips", {}) or {},
+                          _f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+
+    def mood_weather_is_night(self):
+        try:
+            _hr = datetime.datetime.now().hour
+        except Exception:
+            _hr = 12
+        return bool(getattr(self, "asleep", False)) or _hr >= 22 or _hr < 7
+
+    def weather_skin_plan(self):
+        """v2.8.11：当前气象皮肤 (rm,gm,bm,名称)；未开启时不改变毛色。"""
+        if not getattr(self, "weather_skin_enabled", False):
+            return (1.0, 1.0, 1.0, "")
+        _today = datetime.date.today().isoformat()
+        _w = (self.journal_weather
+              if self.journal_weather_date == _today else "")
+        return pet_extra.weather_skin_mult(_w, self.mood_weather_is_night())
+
+    def _apply_material_gloss(self, img, skinless=False):
+        if skinless:
+            return img
+        try:
+            _mat = pet_extra.skin_material(
+                self.skin, getattr(self, "custom_skin_material", ""))
+            return pet_extra.material_gloss_image(img, _mat)
+        except Exception:
+            return img
+
     def save_state(self, x: int | None = None, y: int | None = None):
         if not self.persist:
             return
@@ -2640,6 +2691,9 @@ class PetCore:
                 "muted": self.muted,
                 "topmost": self.topmost,
                 "night_mode": self.night_mode,
+                "weather_skin_enabled": bool(
+                    getattr(self, "weather_skin_enabled", False)),
+                "partner_duties": dict(getattr(self, "partner_duties", {}) or {}),
                 "name": self.name,
                 "skin": self.skin,
                 "first_seen": self.first_seen,
@@ -3267,7 +3321,11 @@ class PetCore:
         self._bond_add(2)
         self._mark_interact()
         self.last_interact = time.time()
-        self.hint("呼噜呼噜…")
+        # v2.8.11：材质手感——摸一摸时按毛色材质给出专属反馈
+        _mat = pet_extra.skin_material(
+            self.skin, getattr(self, "custom_skin_material", ""))
+        self.hint(pet_extra.material_touch_line(_mat)
+                  if random.random() < 0.4 else "呼噜呼噜…")
         for _ in range(5):
             self._spawn_heart()
         self.save_state()
@@ -5027,6 +5085,14 @@ class PetCore:
                             if ok:
                                 self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
                                 self.hint("收到朋友的毛色「%s」" % nm)
+                        elif code.startswith("TZ2:Z:"):
+                            pre = pet_extra.skin_zone_import_code(code)
+                            ok, nm = pet_extra.custom_skin_save_zoned(
+                                DATA_DIR, pre["name"], pre, load_cat_image())
+                            if ok:
+                                self.custom_skins = pet_extra.list_custom_skins(
+                                    DATA_DIR)
+                                self.hint("收到朋友的分区皮肤「%s」" % nm)
                         elif code.startswith("TZ2:K:"):
                             sk = pet_extra.skit_import_code(code)
                             items = pet_extra.load_skit_list(DATA_DIR)
@@ -5344,6 +5410,16 @@ class PetCore:
             self._tint_cache.clear()
             self._sprite_cache.clear()
             changed = True
+
+        if "weather_skin_enabled" in values:
+            _ws = self._safe_bool(values["weather_skin_enabled"],
+                                  self.weather_skin_enabled)
+            if _ws != self.weather_skin_enabled:
+                self.weather_skin_enabled = _ws
+                self.state["weather_skin_enabled"] = _ws
+                self._tint_cache.clear()
+                self._sprite_cache.clear()
+                changed = True
 
         night_changed = False
         night_mode = self._safe_bool(
@@ -5882,7 +5958,8 @@ class PetCore:
                 level=getattr(self, "persona_tint_level", "vivid"))
             if _bt:
                 br, bg, bb = _bt
-        return (sr * br, sg * bg, sb * bb)
+        wr, wg, wb, _ = self.weather_skin_plan()
+        return (sr * br * wr, sg * bg * wg, sb * bb * wb)
 
     def _tinted(self, rm: float, gm: float, bm: float,
                 skinless: bool = False) -> Image.Image:
@@ -5916,8 +5993,11 @@ class PetCore:
                     level=getattr(self, "persona_tint_level", "vivid"))
                 if _bt:
                     rm, gm, bm = rm * _bt[0], gm * _bt[1], bm * _bt[2]
+            # v2.8.11：气象皮肤（外部天气 × 昼夜）
+            wr, wg, wb, _ = self.weather_skin_plan()
+            rm, gm, bm = rm * wr, gm * wg, bm * wb
         if abs(rm - 1) < 0.001 and abs(gm - 1) < 0.001 and abs(bm - 1) < 0.001:
-            return self.base
+            return self._apply_material_gloss(self.base, skinless)
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
         if key in self._tint_cache:
             return self._tint_cache[key]
@@ -5926,6 +6006,8 @@ class PetCore:
         blut = [min(255, int(v * bm)) for v in range(256)]
         r, g, b, a = self.base.split()
         out = Image.merge("RGBA", (r.point(rlut), g.point(glut), b.point(blut), a))
+        # v2.8.11：材质手感（瓷/果冻/玻璃/金属叠柔和高光）
+        out = self._apply_material_gloss(out, skinless)
         if len(self._tint_cache) > 96:
             self._tint_cache.clear()
         self._tint_cache[key] = out
@@ -7271,11 +7353,131 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             b_import.clicked.connect(self._import_tint_code)
             b_share = QPushButton("送朋友", page)
             b_share.clicked.connect(self._share_tint)
+            b_zone = QPushButton("分区染色…", page)
+            b_zone.clicked.connect(self._open_zone_dye)
             row.addWidget(b_save); row.addWidget(b_code); row.addWidget(b_import)
-            row.addWidget(b_share)
+            row.addWidget(b_share); row.addWidget(b_zone)
             lay.addLayout(row)
-            lay.addWidget(QLabel("保存后的皮肤会自动进图鉴、可换肤、可召唤伙伴。"))
+            lay.addWidget(QLabel("保存后的皮肤会自动进图鉴、可换肤、可召唤伙伴；"
+                                 "「分区染色」可分别调身体/耳朵/尾巴/配饰/面具。"))
             return page
+
+        def _open_zone_dye(self):
+            """v2.8.11：分区染色对话框（含模板、预览与 TZ2:Z: 分享码）。"""
+            from PyQt6.QtWidgets import QInputDialog
+            zdlg = QDialog(self)
+            zdlg.setWindowTitle("分区染色 · 五区独立调色")
+            zdlg.setMinimumWidth(420)
+            zlay = QVBoxLayout(zdlg)
+            zname = QLineEdit(self.t_name.text() or "我的三花", zdlg)
+            zlay.addWidget(QLabel("皮肤名字："))
+            zlay.addWidget(zname)
+            tpl = QComboBox(zdlg)
+            tpl.addItem("自定义")
+            for label, _ in pet_extra.SKIN_ZONE_TEMPLATES:
+                tpl.addItem(label)
+            zlay.addWidget(QLabel("快速模板："))
+            zlay.addWidget(tpl)
+            fields = {}
+            zform = QFormLayout()
+            for zk in pet_extra.SKIN_ZONES:
+                ed = QLineEdit("100,100,100", zdlg)
+                fields[zk] = ed
+                zform.addRow(pet_extra.SKIN_ZONE_LABELS[zk] +
+                             "（R,G,B 倍率 10~200）：", ed)
+            zlay.addLayout(zform)
+
+            def _read_zones():
+                zones = {}
+                for zk, ed in fields.items():
+                    parts = [int(float(x.strip()))
+                             for x in ed.text().split(",") if x.strip()]
+                    zones[zk] = tuple(p / 100.0 for p in (parts + [100, 100, 100])[:3])
+                return pet_extra.skin_zone_preset(
+                    zname.text() or "分区新皮", zones)
+
+            def _apply_tpl(idx):
+                if idx <= 0:
+                    return
+                _, zm = pet_extra.SKIN_ZONE_TEMPLATES[idx - 1]
+                for zk, rgb in zm.items():
+                    fields[zk].setText("%d,%d,%d" % tuple(
+                        int(round(v * 100)) for v in rgb))
+            tpl.currentIndexChanged.connect(_apply_tpl)
+
+            zprev = QLabel(zdlg)
+            zprev.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            zprev.setMinimumHeight(120)
+            zlay.addWidget(zprev)
+
+            def _refresh_preview():
+                import tempfile, shutil
+                td = tempfile.mkdtemp(prefix="tz_zone_")
+                try:
+                    ok, nm = pet_extra.custom_skin_save_zoned(
+                        td, "预览", _read_zones(), load_cat_image())
+                    if not ok:
+                        return
+                    im = Image.open(os.path.join(td, nm + ".png")).convert("RGBA")
+                    im.thumbnail((140, 110), Image.LANCZOS)
+                    q = QImage(im.tobytes("raw", "RGBA"), im.width, im.height,
+                               im.width * 4, QImage.Format.Format_RGBA8888).copy()
+                    zprev.setPixmap(QPixmap.fromImage(q))
+                except Exception:
+                    pass
+                finally:
+                    shutil.rmtree(td, ignore_errors=True)
+            for _ed in fields.values():
+                _ed.textChanged.connect(_refresh_preview)
+            _refresh_preview()
+
+            zrow = QHBoxLayout()
+            b_zsave = QPushButton("保存为皮肤", zdlg)
+            b_zcode = QPushButton("复制分享码", zdlg)
+            b_zimport = QPushButton("导入分享码", zdlg)
+
+            def _do_zsave():
+                ok, nm = pet_extra.custom_skin_save_zoned(
+                    DATA_DIR, _read_zones()["name"], _read_zones(),
+                    load_cat_image())
+                if not ok:
+                    core.hint("保存失败：%s" % nm); return
+                core.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                try:
+                    if panel_win is not None and panel_win.isVisible():
+                        panel_win.rebuild()
+                except Exception:
+                    pass
+                core.hint("分区皮肤「%s」已保存，可换肤/召唤伙伴" % nm)
+                zdlg.accept()
+
+            def _do_zcode():
+                QApplication.clipboard().setText(
+                    pet_extra.skin_zone_share_code(_read_zones()))
+                core.hint("分区染色分享码已复制（TZ2:Z:）")
+
+            def _do_zimport():
+                code, ok = QInputDialog.getText(zdlg, "导入分区染色", "粘贴 TZ2:Z: 分享码：")
+                if not ok or not code:
+                    return
+                try:
+                    pre = pet_extra.skin_zone_import_code(code)
+                except ValueError as e:
+                    core.hint("导入失败：%s" % e); return
+                zname.setText(pre["name"])
+                for zk, rgb in pre["z"].items():
+                    if zk in fields:
+                        fields[zk].setText("%d,%d,%d" % tuple(
+                            int(round(v * 100)) for v in rgb))
+                core.hint("已导入分区配色「%s」" % pre["name"])
+
+            b_zsave.clicked.connect(_do_zsave)
+            b_zcode.clicked.connect(_do_zcode)
+            b_zimport.clicked.connect(_do_zimport)
+            zrow.addWidget(b_zsave); zrow.addWidget(b_zcode)
+            zrow.addWidget(b_zimport)
+            zlay.addLayout(zrow)
+            zdlg.exec()
 
         def _tint_mult(self):
             return tuple(s.value() / 100.0 for s in self.sliders)
@@ -9014,6 +9216,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             eco_check = QCheckBox("省电模式（发呆 / 睡觉时降低帧率）")
             eco_check.setChecked(self.core.eco_mode)
             misc_form.addRow(eco_check)
+            # v2.8.11：气象皮肤（外部天气 × 昼夜微调毛色）
+            weather_skin_check = QCheckBox("气象皮肤（随窗外天气与昼夜变色）")
+            weather_skin_check.setChecked(self.core.weather_skin_enabled)
+            weather_skin_check.setToolTip(
+                "按当日天气与时段套一层「晴昼暖阳 / 雨天微蓝 / 夜色静蓝」等色调，"
+                "不改你选的皮肤；关闭即恢复原色")
+            weather_skin_check.toggled.connect(
+                lambda _v: self._apply_settings_values(
+                    {"weather_skin_enabled": bool(_v)}))
+            misc_form.addRow(weather_skin_check)
             # v2.8.4 灵感 4：面具本色浓淡三档
             tint_box = QComboBox()
             for _lv in pet_extra.PERSONA_TINT_LEVEL_ORDER:
@@ -9475,6 +9687,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.core.apply_settings(values)
             if partners is not None and "auto_walk" in values:
                 partners.set_auto_walk(self.core.auto_walk)
+            if "weather_skin_enabled" in values and partners is not None:
+                partners.set_weather_skin(self.core.weather_skin_enabled)
             if "persona_tint_level" in values:
                 _lv = pet_extra.normalize_persona_tint_level(
                     self.core.persona_tint_level)
@@ -9488,6 +9702,182 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._sync_click_through(force=True)
             self._sync_timer(force=True)
             self.update_tray()
+
+        def _active_partner_modes(self):
+            """当前在场面具伙伴的人格模式列表（去重）。"""
+            _out = []
+            try:
+                _roster = getattr(partners, "roster", []) or []
+                for _r in _roster:
+                    if not isinstance(_r, dict):
+                        continue
+                    _skin = _r.get("skin")
+                    _pc = partners.cores.get(_skin) if _skin else None
+                    if _pc is None:
+                        continue
+                    _pm = (getattr(_pc, "partner_mode", "")
+                           or getattr(_pc, "ai_mode", ""))
+                    if _pm in pet_extra.MODE_SKIN_UI_ORDER and _pm not in _out:
+                        _out.append(_pm)
+            except Exception:
+                pass
+            return _out
+
+        def _load_ow_bonds(self):
+            """读里世界人格关系网（与里世界面板共用同一文件）。"""
+            try:
+                with open(os.path.join(DATA_DIR, pet_extra.OW_BOND_FILE),
+                          encoding="utf-8") as _f:
+                    _d = json.load(_f)
+                if isinstance(_d, dict):
+                    _base = pet_extra.ow_initial_bonds()
+                    _base.update({str(k): v for k, v in _d.items()
+                                  if isinstance(v, (int, float))})
+                    return _base
+            except Exception:
+                pass
+            return pet_extra.ow_initial_bonds()
+
+        def show_relation_graph(self):
+            """v2.8.11：伙伴关系网可视化（图 + 关系列表）。"""
+            _g = pet_extra.relation_graph(
+                self._active_partner_modes(), self._load_ow_bonds())
+            _img = pet_extra.draw_relation_graph(
+                _g, width=560, cat_name=self.core.name)
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("伙伴关系图")
+            dlg.setMinimumSize(580, 520)
+            lay = QVBoxLayout(dlg)
+            q = QImage(_img.tobytes("raw", "RGB"), _img.width, _img.height,
+                       _img.width * 3, QImage.Format.Format_RGB888).copy()
+            pic = QLabel(dlg)
+            pic.setPixmap(QPixmap.fromImage(q))
+            lay.addWidget(pic)
+            txt = QLabel(pet_extra.relation_graph_text(_g), dlg)
+            txt.setWordWrap(True)
+            lay.addWidget(txt)
+            dlg.exec()
+
+        def show_duty_roster(self):
+            """v2.8.11：查看/重排伙伴桌边小职责。"""
+            from PyQt6.QtWidgets import QMessageBox
+            _modes = self._active_partner_modes()
+            if not _modes:
+                self.core.hint("先召唤几只面具伙伴，再给它们排值班表吧～")
+                return
+            _duties = dict(getattr(self.core, "partner_duties", {}) or {})
+            for _m in _modes:
+                if _m not in _duties:
+                    _duties[_m] = pet_extra.partner_duty_assign([_m]).get(_m)
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("桌边值班表")
+            dlg.setMinimumWidth(380)
+            lay = QVBoxLayout(dlg)
+            lay.addWidget(QLabel(pet_extra.partner_duty_roster(
+                {m: _duties.get(m) for m in _modes}), dlg))
+            row = QHBoxLayout()
+            b_re = QPushButton("重新排班", dlg)
+            b_ok = QPushButton("保存", dlg)
+
+            def _re():
+                nonlocal _duties
+                _duties = pet_extra.partner_duty_assign(_modes)
+                lay.itemAt(0).widget().setText(pet_extra.partner_duty_roster(
+                    {m: _duties.get(m) for m in _modes}))
+
+            def _save():
+                self.core.partner_duties = dict(_duties)
+                self.core.save_state()
+                self.core.hint("值班表已排好，伙伴会按职责在桌边搭话～")
+                dlg.accept()
+            b_re.clicked.connect(_re)
+            b_ok.clicked.connect(_save)
+            row.addWidget(b_re); row.addWidget(b_ok)
+            lay.addLayout(row)
+            dlg.exec()
+
+        def send_partner_trip(self):
+            """v2.8.11：派一位面具伙伴出门串门，稍后带回纪念品。"""
+            from PyQt6.QtWidgets import QInputDialog
+            _modes = self._active_partner_modes()
+            if not _modes:
+                self.core.hint("还没有面具伙伴可以派出门哦～")
+                return
+            _names = [pet_extra.partner_mask_name(m) for m in _modes]
+            _choice, _ok = QInputDialog.getItem(
+                self if self.isVisible() else None, "派伙伴出差",
+                "选谁出去串门？（约 3 分钟回来）", _names, 0, False)
+            if not _ok:
+                return
+            _mode = _modes[_names.index(_choice)]
+            _trips = dict(getattr(self.core, "partner_trips", {}) or {})
+            _trips[_mode] = pet_extra.partner_trip_start(_mode)
+            self.core.partner_trips = _trips
+            self.core.save_partner_trips()
+            self.core.hint("%s出门去「%s」啦，会带回小礼物～" % (
+                _choice, _trips[_mode]["dest"]))
+
+        def show_partner_photo(self):
+            """v2.8.11：伙伴合影 + 专属称呼，可保存 PNG。"""
+            from PyQt6.QtWidgets import QFileDialog
+            _modes = self._active_partner_modes()
+            _img = pet_extra.draw_partner_group_photo(
+                _modes, cat_img=load_cat_image(),
+                bonds=self._load_ow_bonds(),
+                width=680,
+                days_together=self.core.days_together())
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("伙伴合影")
+            dlg.setMinimumWidth(700)
+            lay = QVBoxLayout(dlg)
+            q = QImage(_img.tobytes("raw", "RGB"), _img.width, _img.height,
+                       _img.width * 3, QImage.Format.Format_RGB888).copy()
+            pic = QLabel(dlg)
+            pic.setPixmap(QPixmap.fromImage(q))
+            lay.addWidget(pic)
+            _texts = [pet_extra.partner_address_line(
+                m, self.core.bond, "今天也在呀～") for m in _modes[:6]]
+            cap = QLabel(pet_extra.partner_photo_caption(
+                _modes, days_together=self.core.days_together())
+                + ("\n" + "\n".join(_texts) if _texts else ""), dlg)
+            cap.setWordWrap(True)
+            lay.addWidget(cap)
+            row = QHBoxLayout()
+            b_save = QPushButton("保存合影 PNG…", dlg)
+
+            def _save():
+                path, _ = QFileDialog.getSaveFileName(
+                    dlg, "保存合影", os.path.join(
+                        os.path.expanduser("~"), "Desktop",
+                        "团子伙伴合影.png"), "PNG (*.png)")
+                if path:
+                    _img.save(path)
+                    self.core.hint("合影已保存到 %s" % os.path.basename(path))
+            b_save.clicked.connect(_save)
+            row.addWidget(b_save)
+            lay.addLayout(row)
+            dlg.exec()
+
+        def wardrobe_random_pick(self):
+            """v2.8.11：里程碑权益——随机抽取已点亮皮肤。"""
+            _entries = pet_extra.codex_entries(
+                list(SKINS.keys()), self.core.stats,
+                self.core.days_together(), self.core.skin)
+            _prog = pet_extra.codex_progress(_entries)
+            _perks = pet_extra.milestone_perks(_prog["unlocked"])
+            if not _perks[2]["reached"]:
+                self.core.hint("收集满 50 款皮肤解锁「衣橱随机搭配」，当前 %d/50"
+                               % _prog["unlocked"])
+                return
+            _lit = [e["name"] for e in _entries if e["unlocked"]]
+            _picks = pet_extra.wardrobe_random_pick(
+                _lit, _prog["unlocked"], count=3 if _perks[3]["reached"] else 1)
+            if not _picks:
+                return
+            self.apply_skin(_picks[0])
+            self.core.hint("衣橱随机搭配：「%s」%s" % (
+                _picks[0], ("（备选：%s）" % "、".join(_picks[1:]))
+                if len(_picks) > 1 else ""))
 
         def show_feature_catalog(self):
             """v2.8.10：功能总览——搜索并直达所有功能入口。"""
@@ -9518,6 +9908,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 "系统模式": ("系统模式",),
                 "检查更新": ("检查更新",),
                 "功能总览": ("功能总览",),
+                "气象皮肤": ("气象皮肤",),
+                "分区染色": ("分区染色",),
+                "材质手感": ("材质",),
+                "衣橱随机搭配": ("衣橱随机搭配",),
+                "伙伴关系图": ("伙伴关系图",),
+                "桌边值班表": ("桌边值班表",),
+                "派伙伴出差": ("派伙伴出差",),
+                "伙伴合影": ("伙伴合影",),
             }
 
             def _collect_actions(menu):
@@ -10972,6 +11370,23 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 game_menu.addAction(game_hint)
 
             self._menu_root = m
+            # —— v2.8.11：皮肤与伙伴新玩法入口 ——
+            act_rand_skin = QAction("衣橱随机搭配…", m)
+            act_rand_skin.triggered.connect(self.wardrobe_random_pick)
+            m.addAction(act_rand_skin)
+            act_rel_graph = QAction("伙伴关系图…", m)
+            act_rel_graph.triggered.connect(self.show_relation_graph)
+            m.addAction(act_rel_graph)
+            act_duty = QAction("桌边值班表…", m)
+            act_duty.triggered.connect(self.show_duty_roster)
+            m.addAction(act_duty)
+            act_trip = QAction("派伙伴出差…", m)
+            act_trip.triggered.connect(self.send_partner_trip)
+            m.addAction(act_trip)
+            act_pgroup = QAction("伙伴合影…", m)
+            act_pgroup.triggered.connect(self.show_partner_photo)
+            m.addAction(act_pgroup)
+            m.addSeparator()
             act_catalog = QAction("功能总览…", m)
             act_catalog.triggered.connect(self.show_feature_catalog)
             m.addAction(act_catalog)
@@ -11527,6 +11942,19 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             for pcore in self.cores.values():
                 try:
                     pcore.set_auto_walk(allow)
+                except Exception:
+                    pass
+
+        # ---------- v2.8.11：气象皮肤同步 ----------
+        def set_weather_skin(self, enabled: bool):
+            for skin, pcore in self.cores.items():
+                try:
+                    if pcore.weather_skin_enabled != bool(enabled):
+                        pcore.weather_skin_enabled = bool(enabled)
+                        pcore.state["weather_skin_enabled"] = bool(enabled)
+                        pcore._tint_cache.clear()
+                        pcore._sprite_cache.clear()
+                        pcore.save_state()
                 except Exception:
                     pass
 
@@ -12126,6 +12554,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mile = QLabel(_mtext)
             mile.setWordWrap(True)
             outer.addWidget(mile)
+            # v2.8.11：里程碑实体化奖励与材质手感图鉴标签
+            _perks = pet_extra.milestone_perks(prog["unlocked"])
+            _frame = pet_extra.milestone_frame_style(prog["unlocked"])
+            _ptext = "已解锁权益：" + "　".join(
+                ("✓" if p["reached"] else "○") + p["label"]
+                for p in _perks) + "　·　相框：%s" % _frame["name"]
+            perk_lbl = QLabel(_ptext)
+            perk_lbl.setWordWrap(True)
+            outer.addWidget(perk_lbl)
             sa = QScrollArea(dlg)
             sa.setWidgetResizable(True)
             inner = QWidget(sa)
@@ -12151,12 +12588,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         or e["name"] in core.skin_origins_got)
                 card.setText(
                     '<%s><br><span style="color:%s;font-size:11px;">%s</span>'
-                    '<br><span style="color:#9A7B4F;font-size:10px;">来历：%s（%s）</span>'
+                    '<br><span style="color:#9A7B4F;font-size:10px;">来历：%s（%s）'
+                    ' · 材质：%s%s</span>'
                     % (title, color, detail, _orig["reason"],
-                       "已点亮" if _got else "未点亮"))
+                       "已点亮" if _got else "未点亮",
+                       e["material_label"],
+                       (" · %s" % _frame["badge"]) if _frame["badge"] else ""))
                 card.setStyleSheet(
-                    "QLabel { background:#FFFBF3; border:1px solid %s;"
-                    " border-radius:8px; padding:6px; }" % color)
+                    "QLabel { background:#FFFBF3; border:%dpx solid %s;"
+                    " border-radius:8px; padding:6px; }"
+                    % (_frame["width"] if _perks[1]["reached"] else 1,
+                       _frame["border"] if _perks[1]["reached"] else color))
                 card.setWordWrap(True)
                 grid.addWidget(card, i // cols, i % cols)
             sa.setWidget(inner)
@@ -12914,6 +13356,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     _chatter_timer = QTimer()
     def partner_chatter_tick():
         try:
+            # v2.8.11：检查伙伴出差是否归来，带回纪念品并提示
+            if getattr(core, "partner_trips", None):
+                _left, _arrived = pet_extra.partner_trip_finish(
+                    core.partner_trips)
+                core.partner_trips = _left
+                core.save_partner_trips()
+                for _ev in _arrived:
+                    core.hint(_ev["text"])
             if not getattr(core, "group_chat_enabled", True):
                 return
             _roster = getattr(partners, "roster", []) or []
@@ -12929,13 +13379,23 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                        or getattr(_pc, "ai_mode", ""))
                 if _pm in pet_extra.MODE_SKIN_UI_ORDER:
                     _modes.append(_pm)
+            _w = (core.journal_weather
+                  if core.journal_weather_date == datetime.date.today().isoformat()
+                  else "")
+            # v2.8.11：按桌边值班表挑一句应景台词
+            _due = pet_extra.partner_duty_due(
+                getattr(core, "partner_duties", {}) or {},
+                weather=_w, mood=core.mood)
+            if _due and random.random() < 0.55:
+                _d = random.choice(_due)
+                core.group_chat_pending.append((
+                    _d["name"],
+                    pet_extra.partner_address_line(
+                        _d["mode"], core.bond, _d["line"])))
             _lines = pet_extra.partner_chatter_line(_modes)
             if not _lines:
                 return
             # v2.8.10：第一句按当前天气 × 主猫心情换成该人格的专属反应
-            _w = (core.journal_weather
-                  if core.journal_weather_date == datetime.date.today().isoformat()
-                  else "")
             _sel = random.choice(_modes)
             _react = pet_extra.partner_weather_mood_reaction(
                 _sel, _w, core.mood, core.asleep)
@@ -14752,6 +15212,16 @@ def _selftest_body():
     core.mood = "委屈"
     assert core.mood_weather()["action"] == "cuddle"
     print("  v2.8.4 checks: 团子心情天气 OK")
+    assert pet_extra.v2811_checks()
+    core.weather_skin_enabled = True
+    assert core.weather_skin_plan()[0] != 1.0
+    core.weather_skin_enabled = False
+    assert core.weather_skin_plan()[:3] == (1.0, 1.0, 1.0)
+    _cat = {e[1] for e in pet_extra.FEATURE_CATALOG}
+    assert {"气象皮肤", "分区染色", "材质手感", "衣橱随机搭配",
+            "伙伴关系图", "桌边值班表", "派伙伴出差", "伙伴合影"} <= _cat
+    assert hasattr(core, "save_partner_trips")
+    print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
 
 
 def _write_reset_state():

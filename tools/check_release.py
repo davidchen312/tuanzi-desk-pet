@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""团子桌宠 · 远端 Release 检验脚本（纯标准库，无第三方依赖）。
+"""Tuanzi Desk Pet · 远端 Release 检验脚本（纯标准库，无第三方依赖）。
 
 用途：验证 GitHub 上的最新 Release 是否真实、版本对不对、资产齐不齐、
 本地包和线上包是否一致。发布后、排查"更新检查"时都能用。
@@ -133,7 +133,7 @@ def check_repo(key, expected=None, local=None, asset=None, tag=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="团子桌宠 · 远端 Release 检验")
+    ap = argparse.ArgumentParser(description="Tuanzi Desk Pet · 远端 Release 检验")
     ap.add_argument("--repo", choices=("mac", "win"), default="mac",
                     help="查哪个仓库（默认 mac 统一发布页）")
     ap.add_argument("--all", action="store_true", help="两端都查")

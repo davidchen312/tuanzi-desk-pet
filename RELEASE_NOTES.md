@@ -1,22 +1,17 @@
-## 团子桌宠 v2.8.12
+## Tuanzi Desk Pet v2.8.12 — English Edition
 
-修复「脸上出现白点 / 黑皮肤上一团灰白圆斑」：问题来自 v2.8.11 材质手感的柔和高光椭圆叠在脸部中央，深色皮肤下尤其明显。v2.8.12 把高光改为极淡的头顶边缘光泽，并补上材质手感选择入口；眼睛原有的天然高光保持原样。
+This branch (`en-2.8.12`) is the full English localization of v2.8.12. Every menu, setting, button, bubble line, skin name and lore entry, journal prompt, workshop label, diagnostic report, and AI persona prompt is in English. Existing Chinese saves are migrated automatically on load via `en_strings.migrate()`.
 
-### 修复内容
-- **材质高光不再落在脸上**：`material_gloss_image()` 原先在脸部偏上叠一个白色模糊椭圆（黑皮肤上显成明显灰白圆斑），改为沿头顶/耳朵上缘铺一条很淡的渐变光泽，脸部中央不再发白；「绒」材质仍完全无高光。
-- **新增材质手感按钮**：Mac 设置「材质手感」下拉框、Win 右键菜单「材质手感」子菜单，可选自动 / 绒 / 瓷 / 果冻 / 玻璃 / 金属，切换即时生效并写入存档；默认抚摸反馈也按所选材质变化。
-- **恢复眼睛原有高光**：`assets/cat.png` 保持原样，两只眼睛里的小反光点不改动；双端移除早已不再调用的眼部高光死代码 `_draw_gaze_eyes()`，光标靠近时仍只做身体轻微倾斜。
-- **防回归自检**：共享层新增 `face_gloss_checks()`，在黑底上验证所有高光材质都不会让脸部中央出现亮斑。
+### v2.8.12 upstream fixes included
+- **Material gloss no longer lands on the face**: `material_gloss_image()` now paints only a very faint top-edge sheen instead of a blurred white oval over the face (which appeared as a grey-white patch on dark skins). Velvet has no gloss at all.
+- **Material Feel selector**: Settings → Material Feel (Auto / Velvet / Porcelain / Jelly / Glass / Metal), applied instantly and saved with the profile; petting reactions follow the chosen material.
+- **Original eye catchlights preserved**: `assets/cat.png` is untouched; the dead `_draw_gaze_eyes()` code was removed.
+- **Regression check**: `face_gloss_checks()` verifies that no glossy material creates a bright patch in the center of the face on a black background.
 
-### 沿用 v2.8.11 的功能
-- 皮肤四项（气象皮肤、分区染色、材质手感、收集里程碑实体化）与伙伴四项（关系图、桌边值班表、出差串门、合影与专属称呼）。
-- 双端创作工坊与分享码、`.tzsave` 跨设备存档导出导入、功能总览、一键诊断、团子手账、伙伴互聊、175 款皮肤来历、面具本色浓淡三档、隐蔽开发者模式、四种系统模式真裁剪。
+### Also included from v2.8.11 and earlier
+- Four skin features (weather skins, zone dyeing, material feel, collection milestones) and four companion features (relationship graph, desk duty roster, business trips, group photos & custom nicknames).
+- Dual-platform Workshop with share codes, `.tzsave` cross-device archive import/export, Feature Catalog, one-click Diagnostics, Journal, companion chatter, 175 skins with origin lore, three persona tint levels, hidden Developer Mode, and four system modes with real feature trimming.
 
-### 兼容与校验
-- Mac `--selftest` / `--uitest`、Win 编译与自检、双端共享层与工作流对齐全通过。
-- macOS 双架构齐全：**arm64（Apple Silicon）** 与 **x64（Intel）**。
-
-### 安装
-- **macOS arm64**：`TuanziPet-2.8.12-macOS-arm64.dmg`（或 `-app.zip`）
-- **macOS x64（Intel）**：`TuanziPet-2.8.12-macOS-x64.dmg`（或 `-app.zip`）
-- **Windows**：推荐 MSI / 绿色版（免证书）；MSIX 需先装 `TuanziPet-Cert.cer` 到「受信任人」。
+### Validation
+- `pet_mac.py --selftest` and `--uitest` pass on the English branch.
+- macOS arm64 and x64 assets remain available on `main`.

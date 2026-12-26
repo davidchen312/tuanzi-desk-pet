@@ -400,7 +400,7 @@ def main():
         return 0
 
     print("\n=== 打标签并推送 ===")
-    msg = "团子桌宠 %s：回声 + 伙伴关系" % ver
+    msg = "Tuanzi Desk Pet %s：回声 + 伙伴关系" % ver
     # 顺序很重要：**Windows 先推**。
     # macOS 的 workflow 用 `@vX.Y.Z` 引用 Windows 仓库的 workflow，
     # 那个标签必须先存在，跨仓库调用才解析得到。

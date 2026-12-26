@@ -1,13 +1,13 @@
 name: Build & Release macOS App
 
-# 两种触发方式：
-#   1. push 一个 v* 标签  → 构建 + 自动创建 GitHub Release（正式发版）
-#   2. 手动 Run workflow  → 只构建，把产物丢到 Artifacts（试构建，不发版）
+# Two trigger modes:
+# 1. push a v* tag → build + auto-create GitHub Release (official release)
+# 2. manually Run workflow → only build, send artifacts to Artifacts (test build, no release)
 #
-# 发版流程：改 version.json → 提交 → 打标签推送
+# Release process: modify version.json → commit → tag and push
 #   git tag v1.12.0 && git push origin v1.12.0
-# 标签版本必须与 version.json 一致，否则这一步会直接报错停下——
-# 免得打出「标签说 1.12.0、包里却是 1.11.0」这种错位产物。
+# Tag versions must match version.json, or this step will fail immediately —
+# To avoid mismatched products like "tag says 1.12.0, package has 1.11.0".
 
 on:
   push:
@@ -16,86 +16,86 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # 创建 Release / 上传资产需要
+  contents: write   # Create Release / Upload assets required
 
 jobs:
   build-x64:
-    # x64（Intel runner）—— 发版的主路径。
+    # x64 (Intel runner) — the main path for releases.
     #
-    # 为什么 x64 和 arm64 要拆成两个 job 而不是用矩阵：
-    # **needs 会等所有矩阵格**。GitHub 的 macOS arm64 托管 runner
-    # 常年容量紧张，拿不到机器时会一直挂着 —— 实测卡了 9 分钟，
-    # 连带 x64 明明构建好了也发不出去。
+    # Why split x64 and arm64 into separate jobs instead of using a matrix:
+    # **needs waits for all matrix jobs**. GitHub's macOS arm64 hosted runners
+    # Under constant capacity constraints, when the machine isn't available it hangs indefinitely — tested for 9 minutes,
+    # The x64 build is ready but cannot be pushed.
     #
-    # 拆开后：x64 构建完就发版，arm64 拿到 runner 再补传。
+    # Splitting it: x64 builds and deploys first, then arm64 retrieves the runner to re-upload.
     #
-    # 为什么不用 macos-latest：它会随 GitHub 的镜像迁移漂移
-    # （当前指向 macOS 26），固定版本更可控。
+    # Why not use macos-latest: it drifts as GitHub's mirror migrates
+    # (Currently pointing to macOS 26; fixed versions are more controllable.)
     #
-    # 注意：macos-14 已退役，用它会在 1~3 秒内被 cancelled，
-    # 且日志里什么都不写，只在 Annotations 留一句
+    # Note: macos-14 is deprecated; using it will cause cancellation within 1~3 seconds,
+    # And it logs nothing, just leaving a note in Annotations.
     # "The configuration 'macos-14-arm64-us-default' is not supported"。
     #
-    # 构建步骤放在可复用的 _build.yml 里（workflow_call）——
-    # 之前用 YAML anchor 复用，但 anchor 定义在顶层会被 GitHub 的
-    # schema 判为非法工作流（运行 0 个 job 就失败）。
+    # Build steps are placed in the reusable _build.yml (workflow_call) —
+    # Previously used YAML anchor for reuse, but anchors defined at the top level get ignored by GitHub's
+    # schema deems the workflow invalid (0 jobs run = failure).
     uses: ./.github/workflows/_build.yml
     with:
       runner: macos-15-intel
       arch: x64
 
   build-arm64:
-    # arm64（Apple Silicon runner）—— 拿不到机器就跳过，不影响 x64 发版。
+    # arm64 (Apple Silicon runner) — if no machines are available, skip and proceed with x64 releases.
     #
-    # 注意：调用 reusable workflow 的 job **不能写 continue-on-error**
-    # —— GitHub 的 schema 不允许，会把整个工作流判为非法
-    # （症状：运行 0 个 job 就 failure，页面只写一句 Invalid workflow file）。
-    # 不需要它：publish-x64 只依赖 build-x64，arm64 这腿红不影响发版。
+    # Note: jobs calling reusable workflows **cannot use continue-on-error**
+    # —— GitHub's schema disallows this, marking the entire workflow as invalid.
+    # (Symptom: failure with 0 jobs run, page only shows "Invalid workflow file").
+    # It's not needed: publish-x64 only depends on build-x64; the red leg of arm64 doesn't affect releases.
     uses: ./.github/workflows/_build.yml
     with:
       runner: macos-15
       arch: arm64
 
   build-windows:
-    # Windows 版 —— 跨仓库调用 Windows 仓库自己的构建流程。
+    # Windows version — cross-repository call invokes the Windows repository's own build process.
     #
-    # 为什么跨仓库调而不是把 Windows 代码搬过来：
-    #  - 构建逻辑只有一份（在 Windows 仓库里），改一处两边生效
-    #  - **签名证书在 Windows 仓库的 secrets 里**，
-    #    跨仓库调用时被调用方用自己的仓库 secrets，
-    #    证书不用复制到这边（GitHub 不允许读出 secret 明文，也就没法搬）
+    # Why cross-repo call instead of moving Windows code over:
+    # - The build logic exists in only one place (the Windows repository); changing it there takes effect on both sides.
+    # - **The signing certificate is in the Windows repository's secrets**,
+    # When called across repositories, the caller uses its own repository's secrets.
+    # No need to copy the certificate here (GitHub doesn't allow reading secret plaintext, so it can't be moved)
     #
-    # 两个仓库都是公开的，所以跨仓库 workflow_call 不需要额外 token。
+    # Both repositories are public, so cross-repository workflow_call doesn't require extra tokens.
     #
-    # @ref 必须钉到同一个 tag —— 两平台发的必须是同一个版本的包。
+    # @ref must be pinned to the same tag — releases for both platforms must be the same version.
     uses: davidchen312/tuanzi-desktop-pet/.github/workflows/build-windows.yml@v2.8.12
     with:
-      # 由本仓库统一发布 Release，这里只构建 + 传产物
+      # This repository manages Release publishing uniformly; here we only build and pass artifacts —
       publish_release: false
     secrets:
-      # 跨仓库调用时被调用方拿不到自己的 secrets，必须显式传。
-      # 这两个 secret 在本仓库也已配置（与 Windows 仓库同一份证书）。
+      # When called from another repository, the caller cannot access its own secrets; they must be passed explicitly.
+      # These two secrets are also configured in this repository (same certificate as the Windows repository).
       WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
       WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
 
-  # ---- 把产物发布到 Release ----
+  # ---- Publish artifacts to Release ----
   #
-  # 拆成多个 job，而不是一个等所有矩阵腿：
-  # **needs 会等所有矩阵格** —— arm64 排不到 runner 时它会一直挂着，
-  # 连带 x64 明明构建好了也发不出去（实测卡了 9 分钟还没发布）。
+  # Split into multiple jobs instead of one waiting for all matrix runners:
+  # **needs waits for all matrix jobs** — when arm64 cannot find a runner, it hangs indefinitely,
+  # The x64 build is ready but cannot be pushed (tested and stuck for 9 minutes before release).
   #
-  # 现在：
-  #   publish-x64     → 只等 x64 那格，立刻把 x64 发出去（主路径）
-  #   publish-windows → 等 Windows 那格，把 Windows 产物补传进同一个 Release
-  #   publish-arm64   → 等 arm64 那格，成功后把 arm64 补传进同一个 Release
+  # Now:
+  # publish-x64     → only wait for x64 build, immediately release x64 (main path)
+  # publish-windows → wait for Windows build, then upload Windows artifacts to the same Release
+  # publish-arm64   → wait for arm64 build to succeed, then upload arm64 to the same Release
   #
-  # 几个 job 是**串行**的（publish-windows 依赖 publish-x64）：
-  # 两个 job 并发建 Release 会打架（谁先建、另一个撞上 "already exists"），
-  # 实测撞车时建出来的 Release 落成了 draft=true ——
-  # 而 releases/latest 这个 API **不返回 draft**，于是客户端根本看不到新版本。
+  # Several jobs are **serial** (publish-windows depends on publish-x64):
+  # Two jobs building a Release concurrently will conflict (one creates it, the other hits "already exists"),
+  # When conflicts occur, the generated Release defaults to draft=true —
+  # However, the releases/latest API **does not return draft status**, so clients cannot see the new version at all.
   #
-  # 串行不影响速度：x64 该什么时候发还是什么时候发，
-  # 后面的只是往同一个 Release 里追加文件。
+  # Serial execution doesn't affect speed: when to release for x64,
+  # The latter ones only append files to the same Release.
 
   publish-x64:
     needs: build-x64
@@ -106,61 +106,61 @@ jobs:
       contents: write
 
     steps:
-      # 这个 job 要读 version.json，必须先检出代码。
-      # （拆成独立 job 时漏了 checkout，报的是
+      # This job must checkout code before reading version.json.
+      # (When split into independent jobs, checkout was missed, reporting
       #  "FileNotFoundError: No such file or directory: 'version.json'"）
-      - name: 检出代码
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: 读取版本号
+      - name: Read version number
         id: ver
         run: |
           v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
-          # 同样要写 GITHUB_OUTPUT —— 下面的 pattern 用了
-          # ${{ steps.ver.outputs.APP_VERSION }}，只写 GITHUB_ENV 会拿到空串，
-          # 结果 pattern 变成 "TuanziPet-macOS-*" 虽然也能匹配，
-          # 但改成精确匹配更稳妥。
+          # Also need to write GITHUB_OUTPUT — the pattern below uses
+          # ${{ steps.ver.outputs.APP_VERSION }}: writing to GITHUB_ENV results in an empty string,
+          # Resulting pattern becomes "TuanziPet-macOS-*", which can also match,
+          # But switching to exact match is more reliable.
           echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
 
-      - name: 下载 x64 产物
+      - name: Download x64 artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-x64
           path: artifacts
           merge-multiple: true
 
-      - name: 列出将要上传的文件
+      - name: List files to upload
         run: |
           ls -lh artifacts/ || true
           n=$(find artifacts -type f \( -name '*.dmg' -o -name '*.zip' \) | wc -l | tr -d ' ')
-          echo "待上传文件数: $n"
+          echo "Files to upload count: $n"
           if [ "$n" -eq 0 ]; then
-            echo "::error::没有拿到任何产物，无法发布"
+            echo "::error::No artifacts obtained, cannot publish"
             exit 1
           fi
 
-      - name: 创建 GitHub Release 并上传
+      - name: Create GitHub Release and upload
         uses: softprops/action-gh-release@v2
         with:
-          # 说明用仓库里的 RELEASE_NOTES.md（手写的更新要点），
-          # 再让 GitHub 自动把 commit 整理成「本次更新」列表补在后面。
+          # Use RELEASE_NOTES.md in the repository (handwritten update points),
+          # And let GitHub automatically append a "This Update" list after the commit.
           #
-          # 之前注释写的是「不指定 release_notes 时 action 会自动整理」——
-          # 那是**不成立**的：action-gh-release 不会自动生成说明，
-          # 不传 release_notes / body_path 就是**空说明**。
-          # （实测发布页确实是一片空白。）
-          # 自动生成要显式开 generate_release_notes。
+          # Previous comment stated "action automatically organizes when release_notes is unspecified" —
+          # That's **not true**: action-gh-release does not auto-generate descriptions,
+          # omitting release_notes / body_path results in **empty description**.
+          # (Tested: the release page is indeed blank.)
+          # Auto-generate requires explicitly enabling generate_release_notes.
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
-          name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
-          # 显式指定 tag_name / target_commitish ——
-          # 不指定 target_commitish 会落到默认分支（main），
-          # 页面上的「commit」链接就指向 main 而不是这个标签。
+          name: Toucan Desktop Companion ${{ steps.ver.outputs.APP_VERSION }}
+          # Explicitly specify tag_name / target_commitish —
+          # Not specifying target_commitish defaults to the main branch,
+          # and the "commit" link on the page points to main instead of this tag.
           tag_name: v${{ steps.ver.outputs.APP_VERSION }}
           target_commitish: ${{ github.sha }}
-          # 客户端更新检查查的是 releases/latest，
-          # 这个必须显式保证 —— 否则客户端一直停在旧版。
+          # The client update check queries releases/latest,
+          # This must be explicitly guaranteed — otherwise the client gets stuck on the old version.
           make_latest: true
           draft: false
           prerelease: false
@@ -170,15 +170,15 @@ jobs:
           fail_on_unmatched_files: true
 
   publish-windows:
-    # needs 两个：
-    #   build-windows —— 等 Windows 那格真的构建完
-    #   publish-x64   —— 等 x64 已经发布完
+    # needs two:
+    # build-windows —— wait for Windows build to finish
+    # publish-x64   — wait until x64 is published
     #
-    # 第二个依赖是为了**避免两个 job 同时创建 Release**：
-    # softprops/action-gh-release 遇到不存在的 Release 会新建，
-    # 两个 job 撞在一起时建出来的 Release 会落成 draft=true ——
-    # 而 releases/latest 这个 API **不返回 draft**，
-    # 于是客户端根本看不到新版本（更新检查一直停在旧版）。
+    # The second dependency is to **prevent two jobs from creating a Release simultaneously**:
+    # softprops/action-gh-release creates a new release if none exists,
+    # When two jobs collide, the resulting Release becomes draft=true —
+    # Since the releases/latest API **does not return draft**,
+    # So clients can't see the new version (update check stuck on old version).
     needs: [build-windows, publish-x64]
     if: always() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -187,78 +187,78 @@ jobs:
       contents: write
 
     steps:
-      - name: 检出代码
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: 读取版本号
+      - name: Read version number
         id: ver
         run: |
           v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
           echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
 
-      - name: 下载 Windows 产物
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
-          # 跨仓库调用时，artifact 归属调用方的 run，
-          # 名字沿用被调用 workflow 里 upload-artifact 定义的那个。
+          # When calling across repositories, the artifact belongs to the caller's run,
+          # The name follows the one defined in upload-artifact within the called workflow.
           pattern: TuanziPet-Windows-v${{ steps.ver.outputs.APP_VERSION }}
           path: artifacts
           merge-multiple: true
 
-      - name: 没有 Windows 产物就安静跳过
+      - name: Quietly skip if no Windows artifacts
         run: |
           n=$(find artifacts -type f \( -name '*.msix' -o -name '*.msi' -o -name '*.zip' \) 2>/dev/null | wc -l | tr -d ' ')
-          echo "Windows 产物数: $n"
+          echo "Windows artifact count: $n"
           if [ "$n" -eq 0 ]; then
-            echo "::notice::这次没拿到 Windows 产物，跳过补传"
+            echo "::notice::No Windows artifacts obtained this time, skipping upload"
             echo "SKIP_WIN=1" >> "$GITHUB_ENV"
           fi
 
-      - name: 把 Windows 产物补传进 Release
+      - name: Upload Windows artifacts to Release
         if: env.SKIP_WIN != '1'
         uses: softprops/action-gh-release@v2
         with:
-          name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
+          name: Toucan Desktop Companion ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false
-          # 补传时也带上说明，防止这一步把 Release 的正文覆盖掉。
-          # append_body: true 是关键 —— 不加的话 action 会**替换**整个 body，
-          # 前一个 job（publish-x64）刚写好的说明就没了。
+          # When submitting, also include the explanation to prevent this step from overwriting the Release body.
+          # append_body: true is critical — without it, the action will **replace** the entire body,
+          # The description written by the previous job (publish-x64) is gone.
           tag_name: v${{ steps.ver.outputs.APP_VERSION }}
           make_latest: true
           body_path: RELEASE_NOTES.md
           append_body: true
-          # 用 artifacts/* 一次匹配全部，不要逐个扩展名列 ——
-          # 少列一种类型（比如 .cer），
-          # fail_on_unmatched_files 就会因为「这个 pattern 没匹配到」
-          # 把整个 job 判失败，产物一个都传不上去。
-          # 实测就是卡在这里：Windows 那边没把证书放进 artifact，
-          # 而这里写着 artifacts/*.cer → 匹配不到 → 整体失败。
+          # Use artifacts/* to match all at once; do not expand each artifact name individually —
+          # Missing one type (e.g., .cer),
+          # fail_on_unmatched_files will fail due to "this pattern did not match",
+          # The entire job is marked as failed, and no artifacts are uploaded.
+          # The actual bottleneck is that Windows doesn't put the certificate into the artifact,
+          # but here it writes artifacts/*.cer → no match → overall failure.
           files: |
             artifacts/*
           fail_on_unmatched_files: true
 
   publish-arm64:
-    # needs 三个：
-    #   build-arm64   —— 等 arm64 那格真的构建完
-    #   publish-x64   —— 等 x64 已经发布完
-    #   publish-windows —— 等 Windows 补传完
+    # needs three:
+    # build-arm64   —— wait for arm64 build to finish
+    # publish-x64   — wait until x64 is published
+    # publish-windows —— wait for Windows build to complete
     #
-    # 后两个依赖是为了**避免两个 job 同时创建 Release**：
-    # softprops/action-gh-release 遇到不存在的 Release 会新建，
-    # 实测两个 job 撞在一起时，建出来的 Release 落成了
-    # draft=true —— 而 releases/latest 这个 API **不返回 draft**，
-    # 于是客户端根本看不到新版本（更新检查一直停在旧版）。
+    # The last two dependencies are to **avoid two jobs creating a Release simultaneously**:
+    # softprops/action-gh-release creates a new release if none exists,
+    # In practice, when two jobs collide, the created Release fails
+    # draft=true — while releases/latest API does not return drafts,
+    # So clients can't see the new version (update check stuck on old version).
     #
-    # 三个 publish job 串成一条链：x64 → Windows → arm64。
-    # arm64 排最后是因为它最容易拿不到 runner，
-    # 放在最后最不影响其它平台的发布。
+    # The three publish jobs form a chain: x64 → Windows → arm64.
+    # arm64 is listed last because it's hardest to secure,
+    # Placed last to minimize impact on other platforms' releases.
     #
-    # 注意：等 publish-x64 不会拖慢 x64 自己的发布，
-    # 只是让 arm64 的补传排在后面。
+    # Note: waiting for publish-x64 won't slow down x64's own release,
+    # Just let arm64's re-upload be placed later.
     needs: [build-arm64, publish-x64, publish-windows]
-    # always()：arm64 拿不到 runner 时安静跳过，不影响 x64 已发布的版本。
+    # always(): when arm64 cannot find a runner, it skips silently without affecting the already-published x64 version.
     if: always() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -266,40 +266,40 @@ jobs:
       contents: write
 
     steps:
-      - name: 检出代码
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: 读取版本号
+      - name: Read version number
         id: ver
         run: |
           v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
           echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
 
-      - name: 下载 arm64 产物
+      - name: Download arm64 artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-arm64
           path: artifacts
           merge-multiple: true
 
-      - name: 没有 arm64 产物就安静跳过
+      - name: Quietly skip if no arm64 artifacts
         run: |
           n=$(find artifacts -type f \( -name '*.dmg' -o -name '*.zip' \) 2>/dev/null | wc -l | tr -d ' ')
-          echo "arm64 产物数: $n"
+          echo "arm64 artifact count: $n"
           if [ "$n" -eq 0 ]; then
-            echo "::notice::这次没拿到 arm64 产物（runner 容量不够），跳过补传"
+            echo "::notice::No arm64 artifacts obtained (insufficient runner capacity), skipping upload"
             echo "SKIP_ARM64=1" >> "$GITHUB_ENV"
           fi
 
-      - name: 把 arm64 补传进 Release
+      - name: Upload arm64 artifacts to Release
         if: env.SKIP_ARM64 != '1'
         uses: softprops/action-gh-release@v2
         with:
-          name: 团子桌宠 ${{ steps.ver.outputs.APP_VERSION }}
+          name: Toucan Desktop Companion ${{ steps.ver.outputs.APP_VERSION }}
           draft: false
           prerelease: false
-          # 同上：补传时也带上说明，并追加而不是替换。
+          # Same as above: include the description during re-upload and append rather than replace.
           tag_name: v${{ steps.ver.outputs.APP_VERSION }}
           make_latest: true
           body_path: RELEASE_NOTES.md

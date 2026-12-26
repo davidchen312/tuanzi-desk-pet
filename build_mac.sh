@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================
-#  团子桌宠 · macOS 打包 + 签名脚本
+#  Tuanzi Desk Pet · macOS 打包 + 签名脚本
 #  必须在 macOS 上运行（Apple 的打包和签名工具只存在于 macOS）
 #
 #  用法：
@@ -22,7 +22,7 @@
 # =============================================================
 set -euo pipefail
 
-APP_NAME="团子桌宠"
+APP_NAME="Tuanzi Desk Pet"
 BUNDLE_ID="com.deskcat.pet"
 APP_VERSION="2.8.12"
 
@@ -221,7 +221,7 @@ if [ "$SIGN_IDENTITY" = "-" ]; then
       · 本机直接双击即可运行（首次可能需「右键 → 打开」）
       · 拷给别人时，对方 Mac 会提示"无法验证开发者"，
         让对方右键 → 打开，或执行：
-          xattr -dr com.apple.quarantine /Applications/团子桌宠.app
+          xattr -dr com.apple.quarantine /Applications/Tuanzi Desk Pet.app
       · 想彻底消除提示，需要 99 美元/年的 Apple Developer 账号做正式签名+公证
 TIP
 else

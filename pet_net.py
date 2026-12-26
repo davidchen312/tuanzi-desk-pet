@@ -194,10 +194,10 @@ class MqttLink:
             if self.on_peer:
                 try:
                     self.on_peer({
-                        "host": str(m.get("name", "好友")),
-                        "name": str(m.get("name", "团子")),
+                        "host": str(m.get("name", 'Friend')),
+                        "name": str(m.get("name", 'Tuanzi')),
                         "color": tuple(m.get("color", [255, 150, 90])),
-                        "ip": "暗号房间", "tcp": 0,
+                        "ip": 'Secret code room', "tcp": 0,
                         "mqtt": True, "mqtt_id": str(m.get("id", "")),
                         "seen": time.time(),
                     })
@@ -392,7 +392,7 @@ class NetManager:
             self._mqtt_nonce = None
             if self.on_travel_result:
                 try:
-                    self.on_travel_result(False, "对方没回应（可能不在家）")
+                    self.on_travel_result(False, 'No response from other party (maybe not at home)')
                 except Exception:
                     pass
 
@@ -482,9 +482,9 @@ class NetManager:
                              "nonce": str(m.get("nonce", "")),
                              "why": "closed" if not self.allow else "busy"})
                     return
-                self._guest = {"name": str(m.get("name", "团子")),
+                self._guest = {"name": str(m.get("name", 'Tuanzi')),
                                "color": tuple(m.get("color", [255, 150, 90])),
-                               "ip": "暗号房间", "sock": None, "via": "mqtt",
+                               "ip": 'Secret code room', "sock": None, "via": "mqtt",
                                "peer_id": str(m.get("id", "")),
                                "nonce": str(m.get("nonce", ""))}
                 g = self._guest
@@ -492,7 +492,7 @@ class NetManager:
                      "to": m.get("id"), "nonce": g["nonce"]})
             if self.on_guest_in:
                 try:
-                    self.on_guest_in(g["name"], g["color"], "暗号房间")
+                    self.on_guest_in(g["name"], g["color"], 'Secret code room')
                 except Exception:
                     pass
             self._schedule_mqtt_guest_end()
@@ -515,9 +515,9 @@ class NetManager:
                 self._travel_via = None
                 self._travel_peer = None
                 self._mqtt_nonce = None
-                why = {"busy": "它家已经有客人啦",
-                       "closed": "它家没开门（未允许串门）"}.get(
-                    m.get("why", ""), "它家没开门")
+                why = {"busy": 'It already has guests',
+                       "closed": 'Its door is not open (visit not allowed)'}.get(
+                    m.get("why", ""), 'Its door is not open')
                 if self.on_travel_result:
                     try:
                         self.on_travel_result(False, why)
@@ -647,7 +647,7 @@ class NetManager:
     def _announce(self, sock):
         msg = json.dumps({
             "app": APP_TAG, "v": 1,
-            "host": self.host_name, "name": "团子",
+            "host": self.host_name, "name": 'Tuanzi',
             "tcp": self.tcp_port, "color": list(self.color),
             "uid": self.uid,
         })
@@ -698,7 +698,7 @@ class NetManager:
                     with self._lock:
                         self.peers[addr[0]] = {
                             "host": str(m.get("host", addr[0])),
-                            "name": str(m.get("name", "团子")),
+                            "name": str(m.get("name", 'Tuanzi')),
                             "color": tuple(m.get("color", [255, 150, 90])),
                             "ip": addr[0], "tcp": int(m.get("tcp", self.tcp_port)),
                             "seen": time.time(),
@@ -713,7 +713,7 @@ class NetManager:
         except Exception as e:
             if self.on_net_error:
                 try:
-                    self.on_net_error("串门端口被占用（%s）" % str(e)[:40])
+                    self.on_net_error('Visit port occupied ( %s )' % str(e)[:40])
                 except Exception:
                     pass
         finally:
@@ -744,7 +744,7 @@ class NetManager:
         except Exception as e:
             if self.on_net_error:
                 try:
-                    self.on_net_error("串门端口被占用（%s）" % str(e)[:40])
+                    self.on_net_error('Visit port occupied ( %s )' % str(e)[:40])
                 except Exception:
                     pass
         finally:
@@ -775,7 +775,7 @@ class NetManager:
                                  .encode("utf-8"))
                     conn.close()
                     return
-                self._guest = {"name": str(m.get("name", "团子")),
+                self._guest = {"name": str(m.get("name", 'Tuanzi')),
                                "color": tuple(m.get("color", [255, 150, 90])),
                                "ip": addr[0], "sock": conn, "via": "tcp",
                                "uid": str(m.get("uid", "") or "")}
@@ -847,14 +847,14 @@ class NetManager:
             while b"\n" not in buf:
                 chunk = conn.recv(1024)
                 if not chunk:
-                    raise OSError("连接被关闭")
+                    raise OSError('Connection closed')
                 buf += chunk
             conn.settimeout(1.0)            # 会话期心跳恢复 1 秒粒度
             line, buf = buf.split(b"\n", 1)   # 剩余字节保留给主循环
             m = json.loads(line.decode("utf-8", "replace"))
             if m.get("t") != "welcome":
-                why = {"busy": "它家已经有客人啦", "closed": "它家没开门（未允许串门）"}.get(
-                    m.get("why", ""), "它家没开门")
+                why = {"busy": 'It already has guests', "closed": 'Its door is not open (visit not allowed)'}.get(
+                    m.get("why", ""), 'Its door is not open')
                 if self.on_travel_result:
                     self.on_travel_result(False, why)
                 conn.close()
@@ -898,7 +898,7 @@ class NetManager:
                     pass
         except Exception as e:
             if self.on_travel_result:
-                self.on_travel_result(False, "串门失败：%s" % str(e)[:60])
+                self.on_travel_result(False, 'Visit failed: %s' % str(e)[:60])
         finally:
             if self._travel_sock is conn:
                 self._travel_sock = None

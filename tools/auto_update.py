@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""团子桌宠 · 自动更新脚本（纯标准库，无第三方依赖）。
+"""Tuanzi Desk Pet · 自动更新脚本（纯标准库，无第三方依赖）。
 
 职责：查远端最新 Release → 比对本地版本 → 下载匹配平台的包 → 校验 sha256。
 默认只下载到 downloads/，**不自动覆盖安装**（安全）；--install 才打开安装器。
@@ -152,7 +152,7 @@ def download(asset, outdir, dry_run=False, retries=3):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="团子桌宠 · 自动更新")
+    ap = argparse.ArgumentParser(description="Tuanzi Desk Pet · 自动更新")
     ap.add_argument("--check", action="store_true", help="只查有没有新版本")
     ap.add_argument("--download", action="store_true", help="下载匹配的包")
     ap.add_argument("--install", action="store_true", help="下载后打开安装器（仅 --download）")

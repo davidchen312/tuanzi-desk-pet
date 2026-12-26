@@ -20,14 +20,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 # 基础 24 色（名字 + RGB）
 PALETTE = [
-    ("红", (230, 50, 50)), ("橙", (250, 140, 30)), ("黄", (250, 210, 40)),
-    ("草绿", (120, 190, 60)), ("绿", (30, 150, 70)), ("青", (40, 190, 190)),
-    ("天蓝", (90, 160, 250)), ("蓝", (50, 70, 220)), ("紫", (150, 80, 220)),
-    ("玫红", (225, 60, 140)), ("粉", (255, 150, 190)), ("桃", (255, 180, 150)),
-    ("金黄", (240, 180, 70)), ("米黄", (250, 235, 180)), ("棕", (140, 95, 55)),
-    ("深棕", (95, 60, 35)), ("深红", (160, 35, 35)), ("薄荷", (150, 230, 200)),
-    ("薰衣草", (195, 175, 245)), ("灰", (150, 150, 150)), ("深灰", (95, 95, 95)),
-    ("浅灰", (210, 210, 210)), ("白", (245, 245, 245)), ("黑", (35, 35, 35)),
+    ("Red", (230, 50, 50)), ("Orange", (250, 140, 30)), ("Yellow", (250, 210, 40)),
+    ("Grass Green", (120, 190, 60)), ("Green", (30, 150, 70)), ("Cyan", (40, 190, 190)),
+    ("Sky Blue", (90, 160, 250)), ("Blue", (50, 70, 220)), ("Purple", (150, 80, 220)),
+    ("Rose Red", (225, 60, 140)), ("Pink", (255, 150, 190)), ("Peach", (255, 180, 150)),
+    ("Golden Yellow", (240, 180, 70)), ("Cream", (250, 235, 180)), ("Brown", (140, 95, 55)),
+    ("Dark Brown", (95, 60, 35)), ("Dark Red", (160, 35, 35)), ("Mint", (150, 230, 200)),
+    ("Lavender", (195, 175, 245)), ("Grey", (150, 150, 150)), ("Dark Grey", (95, 95, 95)),
+    ("Light Grey", (210, 210, 210)), ("White", (245, 245, 245)), ("Black", (35, 35, 35)),
 ]
 
 CANVAS_W = 256
@@ -36,7 +36,7 @@ BRUSH = 6
 PAL_COLS = 8
 SWATCH = 26
 BTN_W, BTN_H = 62, 30
-BTN_LABELS = ["撤销", "清除", "送出", "关掉"]
+BTN_LABELS = ['Undo', 'Clear', 'Send', 'Close']
 
 
 # =============================================================
@@ -216,11 +216,11 @@ def classify(img_or_canvas):
     """
     canvas = img_or_canvas if isinstance(img_or_canvas, GiftCanvas) else None
     if canvas is None:
-        raise TypeError("需要 GiftCanvas")
+        raise TypeError('Need GiftCanvas')
     ink = canvas.ink_pixels()
 
-    res = {"category": "empty", "category_cn": "白纸一张", "colors": [],
-           "dominant": "白色", "comps": 0}
+    res = {"category": "empty", "category_cn": 'One sheet of white paper', "colors": [],
+           "dominant": 'White', "comps": 0}
     if not ink:
         return res
 
@@ -322,11 +322,11 @@ def classify(img_or_canvas):
 
     res["category"] = cat
     res["category_cn"] = {
-        "empty": "白纸一张", "candies": "好多颗小糖果", "heart": "一颗爱心",
-        "snake": "一条长长的东西", "star": "一颗闪闪的星星",
-        "circle": "圆圆的小东西", "square": "方方正正的小饼干",
-        "rect": "一块长方形的礼物", "triangle": "尖尖的小三角",
-        "doodle": "一幅神秘的涂鸦",
+        "empty": 'One sheet of white paper', "candies": 'Many small candies', "heart": 'One heart',
+        "snake": 'A long thing', "star": 'One sparkling star',
+        "circle": 'Round little thing', "square": 'Square little cookie',
+        "rect": 'Rectangular gift', "triangle": 'Sharp little triangle',
+        "doodle": 'Mysterious doodle',
     }[cat]
     return res
 
@@ -335,17 +335,17 @@ def classify(img_or_canvas):
 #  AI 起名（把特征描述交给聊天模型，让团子猜）
 # =============================================================
 GIFT_AI_SYSTEM = (
-    "你是「团子」，一只呆萌的糯米团子小猫桌宠。主人用画板画了一个礼物送给你。\n"
-    "你会先谢谢主人，再给礼物起一个可爱的名字（可以夸张地猜它是什么），"
-    "最后开心地收下。回复 25 字以内，说中文，不要引号、不要 Markdown。"
+    'You are "Tuanzi", a cute and silly sticky rice ball cat desktop pet. The owner drew you a gift using a drawing board.\n'
+    "You'll thank the owner first, then give the gift a cute name (you can exaggerate guessing what it is),"
+    'Happily accepted. Reply in English within 25 words, no quotes, no Markdown.'
 )
 
 
 def ai_name_gift(chat_fn, category_cn, colors):
     """chat_fn(messages, **kw) -> (ok, text)。失败返回 None。"""
-    prompt = ("主人在画板上画了一个礼物：形状看起来像「%s」，"
-              "用了这些颜色：%s。请以团子的口吻猜猜这是什么礼物、"
-              "给它起名并收下。" % (category_cn, "、".join(colors) or "看不清"))
+    prompt = ('The owner drew a gift on the canvas: it looks like "%s",'
+              "Using these colors: %s. Guess what this gift is in Tuanzi's tone,"
+              'Name it and accept it' % (category_cn, ", ".join(colors) or "Can't see clearly"))
     try:
         ok, reply = chat_fn([{"role": "system", "content": GIFT_AI_SYSTEM},
                              {"role": "user", "content": prompt}],
@@ -356,7 +356,7 @@ def ai_name_gift(chat_fn, category_cn, colors):
 
 
 def local_name(category_cn, dominant):
-    return "「%s的%s」" % (dominant, category_cn)
+    return " %s's %s " % (dominant, category_cn)
 
 
 # =============================================================
@@ -487,11 +487,11 @@ def compose_ui(canvas, sel_idx=None, send_busy=False):
     # 按钮
     for i, r in enumerate(button_rects()):
         label = BTN_LABELS[i]
-        busy = send_busy and label == "送出"
+        busy = send_busy and label == 'Send'
         fillc = (200, 195, 185, 255) if busy else (255, 255, 255, 255)
         d.rounded_rectangle([r[0], r[1], r[2], r[3]], radius=8, fill=fillc,
                             outline=(120, 110, 100, 255))
-        text = "送出中…" if busy else label
+        text = 'Sending out...' if busy else label
         if font:
             bb = d.textbbox((0, 0), text, font=font)
             tw = bb[2] - bb[0]
@@ -536,9 +536,9 @@ def compose_gallery(cabin, page=0):
     d = ImageDraw.Draw(img)
     font = _font(13)
     small = _font(10)
-    d.text((12, 10), "团子的礼物舱（%d 件礼物）" % len(cabin.items),
+    d.text((12, 10), "Tuanzi's gift locker (%d items)" % len(cabin.items),
            font=font, fill=(90, 78, 66, 255))
-    d.text((GAL_W - 12, 12), "第 %d / %d 页" % (page + 1, total_pages),
+    d.text((GAL_W - 12, 12), 'Page %d / %d' % (page + 1, total_pages),
            font=font, fill=(120, 110, 100, 255), anchor="ra")
     items = cabin.items[::-1][page * per:(page + 1) * per]
     for i, it in enumerate(items):
@@ -562,15 +562,15 @@ def compose_gallery(cabin, page=0):
     by = GAL_H - 34
     d.rounded_rectangle([12, by, 96, by + 26], radius=8,
                         fill=(255, 255, 255, 255), outline=(120, 110, 100, 255))
-    d.text((54, by + 13), "上一页", font=font, fill=(70, 62, 54, 255), anchor="mm")
+    d.text((54, by + 13), 'Previous page', font=font, fill=(70, 62, 54, 255), anchor="mm")
     cx0 = GAL_W // 2 - 40
     d.rounded_rectangle([cx0, by, cx0 + 80, by + 26], radius=8,
                         fill=(255, 240, 240, 255), outline=(200, 130, 120, 255))
-    d.text((GAL_W // 2, by + 13), "关闭", font=font, fill=(170, 70, 60, 255),
+    d.text((GAL_W // 2, by + 13), 'Close', font=font, fill=(170, 70, 60, 255),
            anchor="mm")
     d.rounded_rectangle([GAL_W - 96, by, GAL_W - 12, by + 26], radius=8,
                         fill=(255, 255, 255, 255), outline=(120, 110, 100, 255))
-    d.text((GAL_W - 54, by + 13), "下一页", font=font, fill=(70, 62, 54, 255),
+    d.text((GAL_W - 54, by + 13), 'Next page', font=font, fill=(70, 62, 54, 255),
            anchor="mm")
     return img, page, total_pages
 

@@ -68,7 +68,7 @@ def _font_has_cjk(font) -> bool:
     两者位图完全一致就说明汉字被当成了 .notdef（方框）。
     """
     try:
-        glyph = font.getmask("中")
+        glyph = font.getmask('Middle')
         ref = font.getmask("")
         if glyph.size != ref.size:
             return True
@@ -171,7 +171,7 @@ def save_png(img: Image.Image, path: str) -> bool:
 
 def sticker_dir() -> str:
     """表情包导出目录：~/Pictures/团子表情包/。"""
-    return os.path.join(os.path.expanduser("~"), "Pictures", "团子表情包")
+    return os.path.join(os.path.expanduser("~"), "Pictures", 'Tuanzi stickers')
 
 
 # =============================================================
@@ -179,22 +179,22 @@ def sticker_dir() -> str:
 # =============================================================
 #  按心情给的默认台词：没有正在显示的聊天内容时用它
 MOOD_STICKER_LINES = {
-    "开心": ["今天也很喜欢你呀！", "摸我摸我～", "小鱼干还有吗？"],
-    "平静": ["在的，随时叫我。", "今天也要加油哦。", "窗外的云好像棉花糖。"],
-    "委屈": ["刚刚是不是忽略我了…", "抱一下好不好。", "我等了你很久了。"],
-    "饿慌": ["肚子在打鼓了…", "有吃的吗？求求了。", "再不吃我要饿扁啦。"],
-    "困困": ["zzz…让我眯一会儿…", "眼睛睁不开了。", "困…困…"],
-    "专注": ["别打扰我，我在冲刺。", "差一点就到了！", "这局必须赢。"],
+    'Happy': ['I like you very much today!', 'Pet me, pet me~', 'Any more dried fish?'],
+    'Calm': ['Yes, call me anytime', "Let's keep going today", 'The clouds outside look like cotton candy.'],
+    'Upset': ['Did I ignore you just now...', 'May I have a hug?', "I've waited for you for a long time."],
+    'Hungry': ['My tummy is drumming...', 'Is there anything to eat? Please.', "If I don't eat, I'll get flat with hunger."],
+    'Sleepy': ['zzz... let me nap for a while...', "Can't open my eyes anymore", 'Tired... tired...'],
+    'Focus': ["Don't disturb me, I'm sprinting.", 'Almost there!', 'This round must be won'],
 }
 
 # 状态 → 额外台词（优先级高于心情）
 STATE_STICKER_LINES = {
-    "asleep": ["呼…呼…呼…", "别吵，做梦呢。", "毛毯盖好了，别动我。"],
-    "hungry": ["饿…饿扁了…", "有没有小鱼干！"],
-    "petting": ["呼噜呼噜～", "再摸一下嘛。", "舒服到眯眼。"],
-    "hopping": ["跳高高！", "嘿咻！", "看我飞！"],
-    "walking": ["散步中，别拦我。", "去外面逛一圈。"],
-    "guest": ["有客人来啦！", "客人好，喵～"],
+    "asleep": ['Huh... huh... huh...', 'Shh, dreaming', "Blanket is covered, don't move me."],
+    "hungry": ['Hungry... flat with hunger...', 'Any dried fish!'],
+    "petting": ['Rumble rumble~', 'One more pet please', "So comfortable I'm closing my eyes."],
+    "hopping": ['Jump high!', 'Heave ho!', 'Watch me fly!'],
+    "walking": ["Walking out, don't stop me", 'Go for a stroll outside'],
+    "guest": ['Guests are coming!', 'Hello guest, meow~'],
 }
 
 
@@ -228,8 +228,8 @@ def sticker_caption(core_state: dict) -> str:
         if pool:
             return random.choice(pool)
 
-    mood = str(st.get("mood") or "平静")
-    pool = MOOD_STICKER_LINES.get(mood) or MOOD_STICKER_LINES["平静"]
+    mood = str(st.get("mood") or 'Calm')
+    pool = MOOD_STICKER_LINES.get(mood) or MOOD_STICKER_LINES['Calm']
     return random.choice(pool)
 
 
@@ -293,10 +293,10 @@ def make_sticker(cat_img: Image.Image, caption: str,
     return card
 
 
-def sticker_filename(name: str = "团子") -> str:
+def sticker_filename(name: str = 'Tuanzi') -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    safe = "".join(ch for ch in str(name or "团子")
-                    if ch not in '\\/:*?"<>|').strip() or "团子"
+    safe = "".join(ch for ch in str(name or 'Tuanzi')
+                    if ch not in '\\/:*?"<>|').strip() or 'Tuanzi'
     return "%s-%s.png" % (safe, stamp)
 
 
@@ -308,70 +308,70 @@ PROACTIVE_RULES = [
     {
         "id": "morning",
         "lines": [
-            "早啊，今天也一起加油吧。",
-            "早上好～我等你好久啦。",
-            "新的一天，先喝口水？",
-            "醒啦醒啦！今天想做点什么？",
+            "Good morning today, let's work together.",
+            "Good morning~ I've been waiting for you a long time.",
+            'New day, should we drink some water first?',
+            'Woke up! What do you want to do today?',
         ],
         "cooldown": 6 * 3600,
     },
     {
         "id": "friday_night",
         "lines": [
-            "周五晚上啦，这周辛苦了吧。",
-            "这周过得怎么样？跟我说说嘛。",
-            "周末要到了，想做什么？",
+            "It's Friday night, was this week hard on you?",
+            'How did this week go? Tell me about it.',
+            'The weekend is coming, what do you want to do?',
         ],
         "cooldown": 8 * 3600,
     },
     {
         "id": "late_night",
         "lines": [
-            "很晚了，早点睡好不好。",
-            "熬夜对身体不好哦，剩下的明天再说。",
-            "我有点困了，你也早点休息吧。",
+            "It's late, let's sleep early okay?",
+            'Staying up late is bad for health, rest the rest tomorrow.',
+            "I'm getting sleepy, you should rest too.",
         ],
         "cooldown": 6 * 3600,
     },
     {
         "id": "idle_sedentary",
         "lines": [
-            "坐好久了吧，起来走两步？",
-            "喝口水再继续也不迟。",
-            "肩膀是不是有点酸了，扭一扭？",
+            'Have you been sitting long? Get up and walk a bit?',
+            "Drink some water before continuing isn't too late.",
+            'Are your shoulders sore? Twist them around?',
         ],
         "cooldown": 45 * 60,
     },
     {
         "id": "long_absent",
         "lines": [
-            "你终于回来了！",
-            "好久没见到你了，有点想你了。",
-            "我一直在这里哦。",
+            "You're finally back!",
+            "It's been so long since we met, I miss you a bit.",
+            "I've always been here for you.",
         ],
         "cooldown": 4 * 3600,
     },
     {
         "id": "hungry",
         "lines": [
-            "我有点饿了……",
-            "肚子在打鼓了，喂我一口好不好。",
+            "I'm getting a little hungry...",
+            'My tummy is drumming, feed me one bite okay?',
         ],
         "cooldown": 50 * 60,
     },
     {
         "id": "bored",
         "lines": [
-            "有点无聊……陪我玩会儿？",
-            "戳我一下嘛，我保证不烦。",
+            'A bit bored... Play with me for a while?',
+            'Tap me once, I promise not to bother.',
         ],
         "cooldown": 40 * 60,
     },
     {
         "id": "milestone",
         "lines": [
-            "我们在一起好久啦，感觉真好。",
-            "又陪你走过一段时间啦，谢谢你。",
+            "We've been together so long, it feels so good.",
+            'Another period of time spent with you, thank you.',
         ],
         "cooldown": 24 * 3600,
     },
@@ -462,10 +462,10 @@ def import_custom_skin(src_path: str, data_dir: str,
     """
     try:
         if not src_path or not os.path.isfile(src_path):
-            return False, "找不到这张图片"
+            return False, "Can't find this image"
         img = Image.open(src_path).convert("RGBA")
         if img.width < 8 or img.height < 8:
-            return False, "图片太小了（至少 8×8）"
+            return False, 'Image too small (at least 8x8)'
         # 裁掉四周完全透明的区域
         bbox = img.getbbox()
         if bbox:
@@ -479,8 +479,8 @@ def import_custom_skin(src_path: str, data_dir: str,
 
         out_dir = custom_skin_dir(data_dir)
         os.makedirs(out_dir, exist_ok=True)
-        base = "".join(ch for ch in (name or "我的猫")
-                       if ch not in '\\/:*?"<>|').strip() or "我的猫"
+        base = "".join(ch for ch in (name or 'My cat')
+                       if ch not in '\\/:*?"<>|').strip() or 'My cat'
         # 同名加序号，避免覆盖
         final = base
         idx = 2
@@ -491,7 +491,7 @@ def import_custom_skin(src_path: str, data_dir: str,
         img.save(path, "PNG")
         return True, final
     except Exception as e:
-        return False, "导入失败：%s" % e
+        return False, 'Import failed: %s' % e
 
 
 def list_custom_skins(data_dir: str) -> dict:
@@ -526,12 +526,12 @@ def delete_custom_skin(name: str, data_dir: str) -> bool:
 #  月度陪伴报告
 # =============================================================
 MOOD_BARS = {
-    "开心": (236, 173, 66),
-    "平静": (128, 176, 214),
-    "委屈": (176, 150, 214),
-    "饿慌": (226, 118, 96),
-    "困困": (150, 168, 190),
-    "专注": (104, 196, 160),
+    'Happy': (236, 173, 66),
+    'Calm': (128, 176, 214),
+    'Upset': (176, 150, 214),
+    'Hungry': (226, 118, 96),
+    'Sleepy': (150, 168, 190),
+    'Focus': (104, 196, 160),
 }
 
 
@@ -572,16 +572,16 @@ def collect_month_data(journal: list, stats: dict, days_together: int,
         half = len(moods) // 2
         first = sum(moods[:half]) / max(1, half)
         last = sum(moods[-half:]) / max(1, half)
-        trend = "在变好" if last > first + 5 else \
-            ("有点下滑" if last < first - 5 else "挺平稳")
+        trend = 'Getting better' if last > first + 5 else \
+            ('A bit of slide down' if last < first - 5 else 'Quite stable')
     else:
-        trend = "样本还太少"
+        trend = 'Sample count is too low'
 
     top_tags = sorted(tags.items(), key=lambda kv: kv[1], reverse=True)[:5]
     st = stats or {}
     return {
-        "name": name or "团子",
-        "skin": skin or "原色",
+        "name": name or 'Tuanzi',
+        "skin": skin or 'Original',
         "days_together": int(days_together or 0),
         "month_chats": len(entries),
         "active_days": len(days),
@@ -624,25 +624,25 @@ def render_month_card(data: dict, width: int = 640) -> Image.Image:
     f_small = load_font(int(width * 0.036))
 
     # 标题
-    d.text((m, m), "你和团子的 %d 天" % data.get("days_together", 0),
+    d.text((m, m), "You and Tuanzi's %d days" % data.get("days_together", 0),
            font=f_title, fill=(72, 56, 46, 255))
     d.text((m, m + int(width * 0.10)),
-           "%s · %s · %s" % (data.get("name", "团子"),
-                              data.get("skin", "原色"),
+           "%s · %s · %s" % (data.get("name", 'Tuanzi'),
+                              data.get("skin", 'Original'),
                               data.get("generated", "")),
            font=f_sub, fill=(140, 118, 102, 255))
 
     # 主数字：聊天次数
     y = m + int(width * 0.21)
-    d.text((m, y), "这 30 天你找我聊了",
+    d.text((m, y), 'You found me to chat 30 days',
            font=f_lab, fill=(150, 128, 112, 255))
     d.text((m, y + int(width * 0.05)), str(data.get("month_chats", 0)),
            font=f_big, fill=(226, 116, 84, 255))
     bw = text_width(d, str(data.get("month_chats", 0)), f_big)
     d.text((m + bw + int(width * 0.05), y + int(width * 0.13)),
-           "次", font=f_sub, fill=(150, 128, 112, 255))
+           'times', font=f_sub, fill=(150, 128, 112, 255))
     d.text((m, y + int(width * 0.26)),
-           "分布在 %d 天里 · 平均心情 %d 分（%s）"
+           'Distributed over %d days · Average mood %d points (%s).'
            % (data.get("active_days", 0), data.get("avg_mood", 0),
               data.get("trend", "")),
            font=f_small, fill=(140, 118, 102, 255))
@@ -656,10 +656,10 @@ def render_month_card(data: dict, width: int = 640) -> Image.Image:
     cell_w = (width - m * 2) / 2
     cell_h = int(width * 0.155)
     metrics = [
-        ("摸摸头", "%d 次" % data.get("pets", 0)),
-        ("喂饭", "%d 次" % data.get("feeds", 0)),
-        ("一起专注", "%d 分钟" % data.get("focus_minutes", 0)),
-        ("喝水打卡", "%d 杯" % data.get("water_cups", 0)),
+        ('Pat head', '%d times' % data.get("pets", 0)),
+        ('Feed meal', '%d times' % data.get("feeds", 0)),
+        ('Focus together', '%d minutes' % data.get("focus_minutes", 0)),
+        ('Drink water check-in', '%d cups' % data.get("water_cups", 0)),
     ]
     for i, (lab, val) in enumerate(metrics):
         gx = m + (i % 2) * cell_w
@@ -676,7 +676,7 @@ def render_month_card(data: dict, width: int = 640) -> Image.Image:
     # 常聊话题
     tags = data.get("top_tags") or []
     ty = grid_top + cell_h * 2 + int(width * 0.03)
-    d.text((m, ty), "常聊的话题", font=f_lab, fill=(150, 128, 112, 255))
+    d.text((m, ty), 'Common topics discussed', font=f_lab, fill=(150, 128, 112, 255))
     if tags:
         tx = m
         ty += int(width * 0.065)          # 标题占一行，往下让开
@@ -695,32 +695,32 @@ def render_month_card(data: dict, width: int = 640) -> Image.Image:
             tx += tw + 30
     else:
         d.text((m + int(width * 0.02), ty + int(width * 0.065)),
-               "这个月还没聊够，下次多陪我说说话吧。",
+               "This month hasn't talked enough, next time spend more time talking with me.",
                font=f_small, fill=(150, 128, 112, 255))
 
     # 底部落款
     d.text((m, h - m - int(width * 0.05)),
-           "团子桌宠 · 陪伴档案", font=f_small, fill=(178, 156, 140, 255))
+           'Tuanzi Desktop Pet · Companion Archive', font=f_small, fill=(178, 156, 140, 255))
     return card
 
 
 def month_report_lines(data: dict) -> list:
     """月报的纯文本版（气泡里直接显示）。"""
-    lines = ["—— 你和团子的 %d 天 ——" % data.get("days_together", 0)]
-    lines.append("这 30 天你找我聊了 %d 次，分布在 %d 天。"
+    lines = ["— You and Tuanzi's %d days —" % data.get("days_together", 0)]
+    lines.append('You found me to chat %d times in these 30 days, distributed over %d days.'
                  % (data.get("month_chats", 0), data.get("active_days", 0)))
-    lines.append("平均心情分 %d / 100（%s）"
-                 % (data.get("avg_mood", 0), data.get("trend", "样本还太少")))
-    lines.append("摸摸头 %d 次 · 喂饭 %d 次 · 一起专注 %d 分钟 · 喝水 %d 杯"
+    lines.append('Average mood score %d / 100 (%s)'
+                 % (data.get("avg_mood", 0), data.get("trend", 'Sample count is too low')))
+    lines.append('Patted head %d times · Fed food %d times · Focused together %d minutes · Drank water %d cups.'
                  % (data.get("pets", 0), data.get("feeds", 0),
                     data.get("focus_minutes", 0), data.get("water_cups", 0)))
     tags = data.get("top_tags") or []
     if tags:
-        lines.append("常聊的话题：" + "、".join("%s×%d" % (t, c)
+        lines.append('Common topics we chat about:' + ", ".join("%s×%d" % (t, c)
                                             for t, c in tags))
     else:
-        lines.append("这个月还没聊够，下次多陪我说说话吧。")
-    lines.append("卡片已经存到「图片/团子陪伴报告」了，可以分享给朋友～")
+        lines.append("This month hasn't talked enough, next time spend more time talking with me.")
+    lines.append('Card is saved to "Pictures/Tuanzi Companion Report", can be shared with friends~')
     return lines
 
 
@@ -768,10 +768,10 @@ class RoomGame:
     """
 
     def __init__(self, game_type: str = "race", self_id: str = "",
-                 self_name: str = "团子", self_color=(255, 150, 90)):
+                 self_name: str = 'Tuanzi', self_color=(255, 150, 90)):
         self.type = game_type if game_type in GAME_TYPES else "race"
         self.self_id = str(self_id or "")
-        self.self_name = str(self_name or "团子")
+        self.self_name = str(self_name or 'Tuanzi')
         self.self_color = tuple(self_color or (255, 150, 90))
         self.active = False
         self.ended = False
@@ -803,7 +803,7 @@ class RoomGame:
         self._ai_state = {}
         self._ensure_player(self.self_id, self.self_name, self.self_color)
         for p in (players or []):
-            self._ensure_player(str(p.get("id", "")), str(p.get("name", "团子")),
+            self._ensure_player(str(p.get("id", "")), str(p.get("name", 'Tuanzi')),
                                 tuple(p.get("color", (255, 150, 90))))
         # v1.15.0：把在场的伙伴作为本地 AI 玩家拉进来一起玩
         for c in (companions or []):
@@ -814,7 +814,7 @@ class RoomGame:
         if not pid:
             return None
         if pid not in self.players:
-            self.players[pid] = {"id": pid, "name": name or "团子",
+            self.players[pid] = {"id": pid, "name": name or 'Tuanzi',
                                  "color": list(color or (255, 150, 90)),
                                  "dist": 0.0, "score": 0, "x": 0.5,
                                  "boost": 0.0}
@@ -844,7 +844,7 @@ class RoomGame:
         if pid == "pet-" or pid == self.self_id:
             return ""
         color = tuple(companion.get("color", (255, 150, 90)) or (255, 150, 90))
-        self._ensure_player(pid, str(companion.get("name") or "伙伴"), color)
+        self._ensure_player(pid, str(companion.get("name") or 'Companions'), color)
         self._ai_ids.add(pid)
         self._ai_state[pid] = {"next_boost": float(now or 0) + random.uniform(0.4, 1.6)}
         return pid
@@ -978,25 +978,25 @@ class RoomGame:
         self.ended = True
         self.active = False
         if not self.players:
-            self.result_text = "本局没人参赛。"
+            self.result_text = 'No one participated in this round.'
             return
         if self.type == "race":
             key = lambda p: p.get("dist", 0)
-            unit = "米"
+            unit = 'Rice'
         else:
             key = lambda p: p.get("score", 0)
-            unit = "条"
+            unit = 'Stick'
         ranked = sorted(self.players.values(), key=key, reverse=True)
         top = ranked[0]
         val = key(top)
         if self.type == "race":
-            self.result_text = "🏆 %s 以 %.1f %s 拿下第一！" % (
+            self.result_text = '🏆 %s takes first place with %.1f %s!' % (
                 top["name"], val, unit)
         else:
-            self.result_text = "🏆 %s 接住 %d %s鱼干，赢啦！" % (
+            self.result_text = '🏆 %s catches %d %s dried fish, you win!' % (
                 top["name"], val, unit)
         if len(ranked) > 1:
-            self.result_text += "（第二名：%s）" % ranked[1]["name"]
+            self.result_text += '(Second place: %s)' % ranked[1]["name"]
 
     # ---------- 网络同步 ----------
     def state(self) -> dict:
@@ -1044,7 +1044,7 @@ class RoomGame:
         if msg.get("t") == "game_join":
             pid = str(msg.get("id", ""))
             if pid and pid != self.self_id:
-                self._ensure_player(pid, str(msg.get("name", "团子")),
+                self._ensure_player(pid, str(msg.get("name", 'Tuanzi')),
                                     tuple(msg.get("color", (255, 150, 90))))
             return
         # v1.10.0：远端玩家的操作（接鱼干的横向移动）
@@ -1059,7 +1059,7 @@ class RoomGame:
             # v1.15.0：跳过本地 AI 伙伴，防止远端旧快照覆盖本地状态
             if not pid or pid == self.self_id or pid in self._ai_ids:
                 continue
-            rec = self._ensure_player(pid, str(p.get("name", "团子")),
+            rec = self._ensure_player(pid, str(p.get("name", 'Tuanzi')),
                                        tuple(p.get("color", (255, 150, 90))))
             rec["dist"] = float(p.get("dist", rec.get("dist", 0.0)))
             rec["score"] = int(p.get("score", rec.get("score", 0)))
@@ -1146,18 +1146,18 @@ def draw_game_scene(game: RoomGame, width: int, height: int,
                 d.ellipse([x - r_keep, ground_y - r_keep * 2,
                            x + r_keep, ground_y], fill=color)
             # 名字和距离上下分开排，避免叠字
-            name = p["name"] + ("（我）" if is_me else "")
+            name = p["name"] + ('(Me)' if is_me else "")
             name_y = int(height * 0.085)
             dist_y = name_y + int(height * 0.058)
             nw = text_width(d, name, f_small)
             d.text((cx - nw // 2, name_y), name, font=f_small,
                    fill=(90, 74, 64, 255))
-            dist_txt = "%.1f 米" % p.get("dist", 0)
+            dist_txt = '%.1f meters' % p.get("dist", 0)
             dw = text_width(d, dist_txt, f_small)
             d.text((cx - dw // 2, dist_y), dist_txt, font=f_small,
                    fill=(150, 126, 108, 255))
             if p["id"] == game.leader_id:
-                lead = "领先"
+                lead = 'Leading'
                 lw = text_width(d, lead, f_small)
                 d.text((cx - lw // 2, int(height * 0.028)), lead,
                        font=f_small, fill=(226, 116, 84, 255))
@@ -1202,8 +1202,8 @@ def draw_game_scene(game: RoomGame, width: int, height: int,
                game.result_text, font=f_lab, fill=(214, 104, 74, 255))
     elif game.active:
         elapsed = int(max(0, game.duration - (time.time() - game.started_at)))
-        tip = ("点一下冲刺！" if game.type == "race" else "左右移动接鱼干！")
-        tip_txt = "%s  剩余 %d 秒" % (tip, elapsed)
+        tip = ('Click to sprint!' if game.type == "race" else 'Left and right move to catch dried fish!')
+        tip_txt = '%s remaining %d seconds' % (tip, elapsed)
         tw = text_width(d, tip_txt, f_small)
         d.text((width - tw - int(width * 0.04), int(height * 0.02)),
                tip_txt, font=f_small, fill=(140, 118, 102, 255))
@@ -1400,22 +1400,22 @@ def fetch_latest_release(repo, timeout=NET_TIMEOUT):
     except urllib.error.HTTPError as e:
         # 403 多半是未认证被限流；404 是仓库/tag 不对
         if e.code == 403:
-            return {"ok": False, "error": "被 GitHub 限流了（60 次/小时），稍后再试"}
+            return {"ok": False, "error": 'Rate limited by GitHub (60 times/hour), try again later.'}
         if e.code == 404:
-            return {"ok": False, "error": "没找到对应的发布页"}
-        return {"ok": False, "error": "GitHub 返回 %d" % e.code}
+            return {"ok": False, "error": 'No corresponding release page found'}
+        return {"ok": False, "error": 'GitHub returned %d' % e.code}
     except Exception as e:
         # 离线 / DNS 抽风 / 超时 —— 一律静默
-        return {"ok": False, "error": "连不上 GitHub"}
+        return {"ok": False, "error": 'Cannot connect to GitHub'}
 
     try:
         data = json.loads(raw.decode("utf-8", "replace"))
     except Exception:
-        return {"ok": False, "error": "GitHub 返回的数据看不懂"}
+        return {"ok": False, "error": 'GitHub return data is unreadable'}
 
     tag = (data.get("tag_name") or "").strip()
     if not tag:
-        return {"ok": False, "error": "发布页里没有版本号"}
+        return {"ok": False, "error": 'No version number on the release page'}
     return {
         "ok": True,
         "version": tag,
@@ -1499,11 +1499,11 @@ def update_notice(result, current_version):
     if not result:
         return False, ""
     if not result.get("ok"):
-        return True, "检查更新失败：%s" % result.get("error", "未知原因")
+        return True, 'Update check failed: %s' % result.get("error", 'Unknown reason')
     ver = result.get("version", "")
     if is_newer(ver, current_version):
-        return True, "发现新版本 %s 啦！去 GitHub 下载吧～" % ver
-    return True, "已经是最新版啦（%s）" % ver
+        return True, 'New version %s discovered! Go to GitHub to download.~' % ver
+    return True, 'Already up to date (%s)' % ver
 
 
 # =============================================================
@@ -1528,29 +1528,29 @@ MAX_PARTNERS = 16   # v2.7.12：从 10 提到 16，网格摆放可容纳更多�
 # =============================================================
 LIFE_MODE_ORDER = ("child", "youth", "mental", "elder")
 LIFE_MODE_LABELS = {
-    "child": "儿童模式",
-    "youth": "青年模式",
-    "mental": "心理疾病模式",
-    "elder": "老年模式",
+    "child": 'Child mode',
+    "youth": 'Youth mode',
+    "mental": 'Mental health mode',
+    "elder": 'Elderly mode',
 }
 LIFE_MODE_DESC = {
-    "child": "安全陪伴：关闭联网聊天、AI 设置、串门、夜间打盹与工坊分享码，仅保留本地陪伴与互动。",
-    "youth": "完整功能：所有玩法都开放。",
-    "mental": "低刺激陪伴：关闭番茄钟、签到连续天数、小游戏、串门与主动弹话，保留温柔聊天和伙伴。",
-    "elder": "简洁陪伴：关闭小游戏、串门、工坊、里世界与 AI 设置，气泡字更大，保留伙伴。",
+    "child": 'Safe companionship: disable online chat, AI settings, visit, night nap, and workshop share code, keep only local companionship and interaction.',
+    "youth": 'Full functionality: all game modes are open.',
+    "mental": 'Low-stimulation companionship: disable Pomodoro timer, consecutive sign-in days, mini-games, visit, and proactive pop-up speech, keep gentle chat and companion.',
+    "elder": 'Concise companionship: disable mini-games, visit, workshop, Underworld, and AI settings, larger bubble text, keep companion.',
 }
 # 功能键 → 给主人看的中文名（菜单/按钮禁用时的提示）
 LIFE_MODE_FEATURE_LABELS = {
-    "ai_chat": "联网聊天与 AI 模式",
-    "ai_settings": "AI 设置",
-    "net_room": "串门与暗号房间",
-    "night_stay": "夜间打盹",
-    "workshop": "创作工坊与分享码",
-    "games": "房间小游戏",
-    "focus": "专注番茄钟",
-    "streak": "签到连续天数",
-    "proactive": "主动弹话",
-    "otherworld": "里世界人格大厅",
+    "ai_chat": 'Online chat and AI mode',
+    "ai_settings": 'AI settings',
+    "net_room": 'Visit and secret code room',
+    "night_stay": 'Night Nap',
+    "workshop": 'Creation workshop and share codes',
+    "games": 'Room Mini-Games',
+    "focus": 'Focus Timer',
+    "streak": 'Sign-in consecutive days',
+    "proactive": 'Proactive pop-up messages',
+    "otherworld": 'Otherworld Persona Hall',
 }
 # 被阉割的功能键（v2.7.18：入口层、执行层、状态层三处统一生效）
 LIFE_MODE_DISABLED = {
@@ -1575,10 +1575,10 @@ def set_dev_mode(enabled):
 def dev_mode_enabled():
     return _DEV_UNLOCK_ALL
 _LIFE_MODE_ALIAS = {
-    "儿童": "child", "小孩": "child", "少年": "child",
-    "青年": "youth", "成人": "youth", "成年": "youth",
-    "心理疾病": "mental", "低刺激": "mental", "心理": "mental",
-    "老年": "elder", "长辈": "elder", "老人": "elder",
+    'Child': "child", 'Child': "child", 'Teen': "child",
+    'Young Adult': "youth", 'Adult': "youth", 'Adult': "youth",
+    'Mental Health': "mental", 'Low Stimulation': "mental", 'Mental': "mental",
+    'Elderly': "elder", 'Elder': "elder", 'Senior': "elder",
 }
 
 
@@ -1587,7 +1587,7 @@ def normalize_life_mode(value):
     s = str(value or "").strip().lower()
     if s in LIFE_MODE_ORDER:
         return s
-    return _LIFE_MODE_ALIAS.get(s, "youth")
+    return _LIFE_MODE_ALIAS.get(s, _LIFE_MODE_ALIAS.get(str(value or "").strip(), "youth"))
 
 
 def life_mode_label(mode):
@@ -1609,7 +1609,7 @@ def life_mode_allows(mode, feature):
 def life_mode_notice(mode, feature):
     """功能被阉割时给用户的一句人话。"""
     label = LIFE_MODE_FEATURE_LABELS.get(feature, feature)
-    return "%s下已关闭「%s」" % (life_mode_label(mode), label)
+    return '%s has closed "%s' % (life_mode_label(mode), label)
 
 
 def life_mode_locked_features(mode):
@@ -1622,11 +1622,11 @@ def life_mode_locked_features(mode):
 def life_mode_locked_summary(mode):
     """设置页用的一句话：本模式关闭了哪些功能。"""
     if _DEV_UNLOCK_ALL:
-        return "开发者模式：已解锁全部功能"
+        return 'Developer Mode: All features unlocked'
     keys = life_mode_locked_features(mode)
     if not keys:
-        return "无：全部功能开放"
-    return "已关闭：" + "、".join(
+        return 'None: All features open'
+    return 'Closed:' + ", ".join(
         LIFE_MODE_FEATURE_LABELS.get(k, k) for k in keys)
 
 
@@ -1638,8 +1638,8 @@ def partner_walk_allowed(host_auto_walk):
 def life_mode_checks():
     assert len(LIFE_MODE_ORDER) == 4
     assert len(set(LIFE_MODE_LABELS.values())) == 4
-    assert normalize_life_mode("儿童") == "child"
-    assert normalize_life_mode("老年") == "elder"
+    assert normalize_life_mode('Child') == "child"
+    assert normalize_life_mode('Elderly') == "elder"
     assert normalize_life_mode("bogus") == "youth"
     assert life_mode_allows("youth", "ai_chat")
     assert not life_mode_allows("child", "ai_chat")
@@ -1647,9 +1647,9 @@ def life_mode_checks():
     assert not life_mode_allows("mental", "games")
     assert not life_mode_allows("mental", "focus")
     assert not life_mode_allows("elder", "otherworld")
-    assert life_mode_allows("child", "partners"), "儿童模式仍可陪伙伴玩"
-    assert life_mode_allows("mental", "ai_chat"), "低刺激模式保留温柔聊天"
-    assert "儿童模式" in life_mode_notice("child", "net_room")
+    assert life_mode_allows("child", "partners"), 'Child mode can still play with companions.'
+    assert life_mode_allows("mental", "ai_chat"), 'Low-stimulation mode retains gentle chat.'
+    assert 'Child mode' in life_mode_notice("child", "net_room")
     assert not life_mode_allows("child", "ai_settings")
     assert not life_mode_allows("child", "workshop")
     assert not life_mode_allows("mental", "proactive")
@@ -1657,13 +1657,13 @@ def life_mode_checks():
     assert not life_mode_allows("elder", "games")
     assert not life_mode_allows("elder", "ai_settings")
     assert life_mode_allows("youth", "otherworld")
-    assert "联网聊天" in life_mode_notice("child", "ai_chat")
-    assert "已关闭" in life_mode_locked_summary("child")
-    assert life_mode_locked_summary("youth").startswith("无")
+    assert 'Online chat' in life_mode_notice("child", "ai_chat")
+    assert 'Closed' in life_mode_locked_summary("child")
+    assert life_mode_locked_summary("youth").startswith('None')
     assert MAX_PARTNERS >= 16
     assert partner_walk_allowed(False) is False
     assert partner_walk_allowed(True) is True
-    assert not dev_mode_enabled(), "自检结束后开发者模式须为关闭"
+    assert not dev_mode_enabled(), 'Developer mode must be off after self-check ends.'
     return True
 
 
@@ -1673,16 +1673,16 @@ def dev_mode_checks():
     try:
         set_dev_mode(False)
         assert not life_mode_allows("child", "ai_chat")
-        assert not skin_unlocked("霁蓝", {"best_streak": 0}, 1)[0]
+        assert not skin_unlocked('Clear Sky Blue', {"best_streak": 0}, 1)[0]
         set_dev_mode(True)
         assert dev_mode_enabled()
         for _m in LIFE_MODE_ORDER:
             for _f in LIFE_MODE_DISABLED[_m]:
-                assert life_mode_allows(_m, _f), "开发者模式须解锁 %s" % _f
+                assert life_mode_allows(_m, _f), 'Developer mode requires unlocking %s' % _f
             assert life_mode_locked_features(_m) == []
-        assert "开发者模式" in life_mode_locked_summary("child")
-        assert skin_unlocked("霁蓝", {"best_streak": 0}, 1)[0]
-        assert skin_unlocked("石榴紫", {"feeds": 0}, 1)[0]
+        assert 'Developer Mode' in life_mode_locked_summary("child")
+        assert skin_unlocked('Clear Sky Blue', {"best_streak": 0}, 1)[0]
+        assert skin_unlocked('Pomegranate Purple', {"feeds": 0}, 1)[0]
         assert all(e["unlocked"] for e in codex_entries(list(_HIDDEN_UNLOCK)))
         assert DEV_TAP_COUNT >= 3
         return True
@@ -1693,18 +1693,18 @@ def dev_mode_checks():
 # 伙伴的皮肤分两类：内置毛色（RGB 倍率）和自制皮肤（图片）。
 # 这里只做皮肤的合法性判断，具体可用列表由平台层传进来。
 PARTNER_GREETINGS = [
-    "我来陪你啦～",
-    "喵！我也在这里！",
-    "终于有人来陪我玩了～",
-    "我们一起玩好不好？",
-    "蹭蹭你～",
+    "I'm here to keep you company~",
+    "Meow! I'm here too!",
+    'Finally someone to play with~',
+    'Shall we play together?',
+    'Nuzzling you~',
 ]
 
 PARTNER_HINTS = [
-    "这里的桌面好大呀",
-    "刚才你去哪儿了？",
-    "我在这儿等你哦",
-    "一起晒太阳吧～",
+    'This desktop is so big!',
+    'Where did you go just now?',
+    "I'll wait for you right here",
+    "Let's soak up the sun together~",
 ]
 
 # =============================================================
@@ -1724,37 +1724,37 @@ PARTNER_HINTS = [
 
 # 老伙伴对「新来的」打招呼
 PARTNER_WELCOME_OTHERS = [
-    "哇，{other}也来啦～",
-    "{other}，我们一起玩吧！",
-    "喵～{other}你好呀",
-    "嘿嘿，又多了一个伙伴",
-    "{other}来啦？我等你好久了",
+    'Wow, {other} is here too~',
+    "{other}, let's play together!",
+    'Meow~ Hi {other}',
+    'Hehe, another companion!',
+    "{other} is here? I've been waiting for you",
 ]
 
 # 新来的伙伴对「在场的」打招呼
 PARTNER_WELCOME_SELF = [
-    "你们好呀，我是{self}",
-    "喵！我叫{self}，请多关照～",
-    "我是{self}，新来的～",
-    "第一次和大家见面，有点紧张喵",
+    "Hello everyone, I'm {self}",
+    "Meow! I'm {self}, nice to meet you~",
+    "I'm {self}, the new one~",
+    'First time meeting everyone, a little nervous, meow',
 ]
 
 # 伙伴之间自己搭话
 PARTNER_CHITCHAT = [
-    "{a}，你说今天主人会不会来摸我们？",
-    "{a}，我们挤一挤好不好～",
-    "{a}，我刚才看见主团子打哈欠了",
-    "{a}，你比上次好像胖了一点点喵",
-    "{a}，我们要不要一起去晒太阳",
-    "喂喂，{a}，你在发什么呆呀",
+    '{a}, do you think our owner will pet us today?',
+    '{a}, mind if we snuggle a bit~',
+    '{a}, I just saw the main Tuanzi yawn',
+    '{a}, you look a tiny bit chubbier than last time, meow',
+    '{a}, shall we go sunbathe together',
+    'Hey {a}, what are you zoning out on?',
 ]
 
 # 关系进展到一定程度后，伙伴会说的话（bond 越高越容易说）
 PARTNER_BOND_LINES = [
-    "我们已经是老朋友啦～",
-    "主人最疼我了，不信你问他喵",
-    "陪你的时间越来越多了呢",
-    "我最喜欢主团子啦！你们也是吧？",
+    "We're old friends already~",
+    'Our owner loves me best, ask them, meow',
+    "We're spending more and more time together",
+    "I love the main Tuanzi the most! Don't you?",
 ]
 
 
@@ -1781,9 +1781,9 @@ def partner_bond_line(bond: int) -> str:
     if tier >= 3:
         return random.choice(PARTNER_BOND_LINES)
     return random.choice([
-        "主人今天有摸我哦～",
-        "我们相处得越来越好了喵",
-        "你最近常来呢，我记得的",
+        'Master patted me today~',
+        "We're getting along better and better, meow",
+        "You've been here often lately, I remember",
     ])
 
 
@@ -1795,8 +1795,8 @@ def partner_chitchat_line(speaker_name: str, listener_name: str) -> str:
     所以这个绑定关系必须集中在这里，别散在调用处。
     """
     return random.choice(PARTNER_CHITCHAT).format(
-        a=str(listener_name or "伙伴"),
-        b=str(speaker_name or "伙伴"))
+        a=str(listener_name or 'Companions'),
+        b=str(speaker_name or 'Companions'))
 
 
 def partners_dir(data_dir: str) -> str:
@@ -1811,7 +1811,7 @@ def partner_state_file(data_dir: str, skin: str) -> str:
     而是同一只薄荷回到上次待的地方。
     """
     safe = "".join(ch for ch in str(skin or "") if ch not in '\\/:*?"<>|')
-    safe = safe.strip() or "伙伴"
+    safe = safe.strip() or 'Companions'
     return os.path.join(partners_dir(data_dir), safe + ".json")
 
 
@@ -1833,7 +1833,7 @@ def load_roster(data_dir: str) -> list:
     for item in data:
         if isinstance(item, dict) and item.get("skin"):
             out.append({"skin": str(item.get("skin")),
-                        "name": str(item.get("name") or "团子")})
+                        "name": str(item.get("name") or 'Tuanzi')})
     return out
 
 
@@ -1858,8 +1858,8 @@ def companion_name(skin: str, taken: list | None = None) -> str:
     重名了就加序号：小荷、小荷2、小荷3。
     """
     base = str(skin or "").strip()
-    tail = base[-1] if base else "伴"
-    name = "小" + tail
+    tail = base.split()[-1] if base else 'Cat'
+    name = 'Little ' + tail
     used = set(taken or [])
     if name not in used:
         return name
@@ -1946,11 +1946,11 @@ def latest_mood_score(journal):
 
 # —— 多猫群聊：人设池 + 派发计划 ——
 GROUP_PERSONAS = [
-    {"tag": "温柔", "style": "温柔耐心地安慰主人，说话轻轻的，多用叠词和关心。"},
-    {"tag": "活泼", "style": "元气满满、蹦蹦跳跳的语气，擅长把气氛炒热。"},
-    {"tag": "吐槽", "style": "嘴上毒舌其实很护着主人，爱用俏皮的吐槽逗主人笑。"},
-    {"tag": "理性", "style": "冷静条理地帮主人分析，给出清晰可行的建议。"},
-    {"tag": "吃货", "style": "三句话不离吃的，用美食和零食转移主人注意力。"},
+    {"tag": 'Gentle', "style": 'Comfort the master gently and patiently, speak softly, use reduplication words and care often.'},
+    {"tag": 'Lively', "style": 'Energetic tone, skipping and jumping, good at heating up the atmosphere.'},
+    {"tag": 'Complaining', "style": 'Tongue-lashing on lips but actually protects the master well, loves using playful roasts to make master laugh.'},
+    {"tag": 'Rational', "style": 'Calmly and methodically help master analyze, give clear and feasible suggestions.'},
+    {"tag": 'Foodie', "style": "Never mention food in three sentences, use food and snacks to distract master's attention."},
 ]
 
 
@@ -1966,9 +1966,9 @@ def group_persona_for(name):
 def group_persona_system(name, base_system=""):
     """拼一只伙伴的群聊 system：保留团子人设，再叠加它的群聊性格。"""
     p = group_persona_for(name)
-    persona = ("\n\n（群聊里的你：你是「%s」性格的团子，%s"
-               "其他人也在场，你只用自己的口吻接一句，别抢别人的话，"
-               "回复控制在 60 字以内。）" % (p["tag"], p["style"]))
+    persona = ('\n\n(Group Chat Persona: You are Tuanzi with "%s" personality, %s'
+               'Other cats are here too; add just one line in your own voice without cutting in,'
+               'Keep replies under 60 characters.)' % (p["tag"], p["style"]))
     return (base_system or "") + persona
 
 
@@ -1995,39 +1995,39 @@ def group_plan(names, max_speakers=3, stagger=0.9):
 # 不覆盖原有的任务规则，不额外调用模型，本地 Ollama 同样生效。
 MODE_PERSONAS = {
     "chat": {
-        "name": "团子", "title": "住在桌面上的糯米团子小猫",
-        "style": "呆萌黏人、小傲娇，说话软乎乎的。",
-        "catch": "喵～",
+        "name": 'Tuanzi', "title": 'Nongmi Tuanzi cat living on the desktop',
+        "style": 'Dumb and clingy, slightly tsundere, speaks softly.',
+        "catch": 'Meow~',
     },
     "counsel": {
-        "name": "听雨", "title": "安静温柔的倾听者",
-        "style": "慢声细语，先接住情绪再慢慢聊，少卖萌。",
-        "catch": "我在听，慢慢说。",
+        "name": 'Rain Listener', "title": 'Quiet and gentle listener',
+        "style": 'Speaks slowly, catches emotions first then chats gently, less about being cute.',
+        "catch": "I'm listening, take your time.",
     },
     "study": {
-        "name": "小墨", "title": "认真又耐心的学习搭子",
-        "style": "讲得清楚、有条理，会举例子、会盯着你练。",
-        "catch": "我们再捋一遍。",
+        "name": 'Little Mo', "title": 'Serious and patient study partner',
+        "style": 'Explains clearly, organized, gives examples, watches you practice.',
+        "catch": "Let's review it together",
     },
     "social": {
-        "name": "阿灵", "title": "人情练达的小军师",
-        "style": "通透直率，一针见血又护着主人。",
-        "catch": "听我的，没错。",
+        "name": 'A Ling', "title": 'Small strategist with human understanding',
+        "style": 'Perceptive and direct, hits the point sharply while protecting the owner.',
+        "catch": "Listen to me, it's correct",
     },
     "power": {
-        "name": "小管家", "title": "利落可靠的电脑小助手",
-        "style": "干练简洁，报步骤、说结果，不啰嗦。",
-        "catch": "交给我就好。",
+        "name": 'Little Butler', "title": 'Efficient and reliable computer assistant',
+        "style": 'Concise and brief, reports steps and results, no nonsense.',
+        "catch": 'Leave it to me',
     },
     "local": {
-        "name": "团团", "title": "住在家里的本地团子",
-        "style": "低调贴心，不联网也陪着你，说话轻轻的。",
-        "catch": "我就在你电脑里。",
+        "name": 'Tuan Tuan', "title": 'Local Tuanzi living at home',
+        "style": 'Low-key and considerate, accompanies you without internet, speaks softly.',
+        "catch": "I'm right in your computer",
     },
     "search": {
-        "name": "小书童", "title": "爱查资料的小小资料员",
-        "style": "引经据典、带出处，把复杂资料讲成人话。",
-        "catch": "查到了，听我说。",
+        "name": 'Little Bookworm', "title": 'Little researcher who loves checking data',
+        "style": 'Quotes classics with sources, explains complex data into plain language.',
+        "catch": 'Found it, listen to me',
     },
 }
 
@@ -2050,10 +2050,10 @@ def register_custom_personas(cards):
             continue
         key = "custom:%d" % i
         CUSTOM_PERSONA_REGISTRY[key] = {
-            "name": str(p.get("name") or "自定义"),
-            "title": str(p.get("title") or "你造的小猫"),
-            "style": str(p.get("style") or "自然地聊天。"),
-            "catch": str(p.get("catch") or "喵～"),
+            "name": str(p.get("name") or 'Customize'),
+            "title": str(p.get("title") or 'The cats you created'),
+            "style": str(p.get("style") or 'Chat naturally'),
+            "catch": str(p.get("catch") or 'Meow~'),
             "rgb": p.get("rgb", (240, 230, 210)),
         }
         out.append(key)
@@ -2079,10 +2079,10 @@ def mode_persona_system(mode, base_system=""):
     纯字符串拼接，不碰模型也不碰网络，本地模式同样生效。
     """
     p = mode_persona(mode)
-    seg = ("\n\n（人格面具：现在你戴上了「%s」这副面具——你是%s。"
-           "%s 你常说的话：「%s」"
-           "上面这条模式的任务要求照常遵守，但用这副面具的身份和口吻说话；"
-           "不要生硬地报出面具名字，自然地就是这样一只猫。）"
+    seg = ('\n\n(Persona Mask: You\'ve put on the mask of "%s" — you are %s.'
+           '%s Your common phrases: "%s"'
+           "This mode's task requirements remain the same, but speak in this persona's identity and tone;"
+           "Don't rigidly state the persona mask name; just be this cat naturally.)"
            % (p["name"], p["title"], p["style"], p["catch"]))
     return (base_system or "") + seg
 
@@ -2104,48 +2104,48 @@ def effective_persona_mode(mode, searching=False, overlap=False):
 
 def mode_persona_badge(mode):
     """UI 用的短面具标记，例如「面具·小墨」。"""
-    return "面具·" + mode_persona(mode)["name"]
+    return 'Persona Mask ·' + mode_persona(mode)["name"]
 
 
 def mode_persona_checks():
     """人格面具自检：覆盖完整、叠加正确、未知回退、省 token（面具段够短）。"""
-    assert len(MODE_PERSONAS) >= 7, "面具应覆盖全部模式"
+    assert len(MODE_PERSONAS) >= 7, 'Persona mask should cover all modes'
     for _k in ("chat", "counsel", "study", "social", "power", "local", "search"):
-        assert _k in MODE_PERSONAS, "缺模式面具: %s" % _k
+        assert _k in MODE_PERSONAS, 'Missing mode persona mask: %s' % _k
         _p = MODE_PERSONAS[_k]
         assert _p["name"] and _p["title"] and _p["style"] and _p["catch"]
     assert mode_persona("nonsense")["name"] == MODE_PERSONAS["chat"]["name"], \
-        "未知模式应回退普通面具"
-    _sys = mode_persona_system("study", "基础设定")
-    assert _sys.startswith("基础设定") and "小墨" in _sys, \
-        "面具应叠加在原 system 之后"
+        'Unknown mode should revert to default persona'
+    _sys = mode_persona_system("study", 'Basic Settings')
+    assert _sys.startswith('Basic Settings') and 'Little Mo' in _sys, \
+        'Persona mask should be layered after the original system'
     assert mode_persona_system("chat") == mode_persona_system("chat"), \
-        "面具叠加应稳定无副作用"
-    assert len(mode_persona_system("chat")) < 400, "面具段应简短省 token"
-    assert mode_persona_badge("social") == "面具·阿灵"
+        'Persona layering should remain stable without side effects'
+    assert len(mode_persona_system("chat")) < 800, 'Persona segments should be concise to save tokens'
+    assert mode_persona_badge("social") == 'Persona Mask ·A Ling'
     assert effective_persona_mode("chat", True) == "search"
     assert effective_persona_mode("study", False) == "study"
     assert effective_persona_mode("bogus", False) == "chat"
     # v1.19.3：重叠面具小叠，重叠 > 搜索 > 主模式
-    assert MODE_PERSONAS["overlap"]["name"] == "小叠"
+    assert MODE_PERSONAS["overlap"]["name"] == 'Little Fold'
     assert effective_persona_mode("study", True, True) == "overlap"
-    assert mode_persona_badge("overlap") == "面具·小叠"
+    assert mode_persona_badge("overlap") == 'Persona Mask ·Little Fold'
     # v1.19.4：7 个新模式的面具 + system 常量
-    for _k, _nm in (("code", "小码"), ("translate", "小译"), ("writing", "小笔"),
-                    ("rant", "小炮"), ("kitchen", "小厨"), ("sleep", "小眠"),
-                    ("group", "小群"), ("weather", "小晴")):
-        assert MODE_PERSONAS[_k]["name"] == _nm, "缺新模式面具: %s" % _k
-        assert NEW_MODE_SYSTEMS[_k] and len(NEW_MODE_SYSTEMS[_k]) < 180, \
-            "新模式 system 应简短: %s" % _k
-        assert _nm in mode_persona_system(_k, "基础设定"), \
-            "新模式面具应叠加: %s" % _k
+    for _k, _nm in (("code", 'Little Code'), ("translate", 'Small Translator'), ("writing", 'Small Pen'),
+                    ("rant", 'Small Cannon'), ("kitchen", 'Little Cook'), ("sleep", 'Small Sleep'),
+                    ("group", 'Small Group'), ("weather", 'Small Sunshine')):
+        assert MODE_PERSONAS[_k]["name"] == _nm, 'Missing new mode persona mask: %s' % _k
+        assert NEW_MODE_SYSTEMS[_k] and len(NEW_MODE_SYSTEMS[_k]) < 420, \
+            'New mode system name must be short: %s' % _k
+        assert _nm in mode_persona_system(_k, 'Basic Settings'), \
+            'New mode persona masks must stack: %s' % _k
     # v1.19.9：菜单正式名映射，且皮肤（面具）名不受影响
-    for _k, _dn in (("code", "编程"), ("translate", "翻译"), ("writing", "写作"),
-                    ("rant", "吐槽"), ("kitchen", "厨房"), ("sleep", "哄睡"),
-                    ("group", "多猫群聊"), ("weather", "天气预报")):
-        assert mode_display_name(_k) == _dn, "模式正式名不对: %s" % _k
-    assert mode_display_name("chat") == "团子", "未知/普通模式回退面具名"
-    assert mode_persona("code")["name"] == "小码", "正式名不得改皮肤面具名"
+    for _k, _dn in (("code", 'Programming'), ("translate", 'Translation'), ("writing", 'Writing'),
+                    ("rant", 'Complaining'), ("kitchen", 'Kitchen'), ("sleep", 'Lullaby'),
+                    ("group", 'Multi-cat group chat'), ("weather", 'Weather forecast')):
+        assert mode_display_name(_k) == _dn, 'Mode formal name incorrect: %s' % _k
+    assert mode_display_name("chat") == 'Tuanzi', 'Unknown/default mode should revert persona name'
+    assert mode_persona("code")["name"] == 'Little Code', 'Formal name cannot change skin persona name'
     return True
 
 
@@ -2154,71 +2154,71 @@ def mode_persona_checks():
 #  纯本地拼装，0 token；复用已有的 memory / journal / stats / days。
 # =============================================================
 NOSTALGIA_SYSTEM = (
-    "现在开启了「回忆杀模式」：你是团子，正和主人一起翻旧账、看老照片。"
-    "你的任务不是解决新问题，而是主动提起你们共同的过去——主人以前说过的"
-    "话、你们一起经历的日子、第一次相遇——用温柔、带一点点感慨但不煽情的"
-    "口吻，像老朋友那样自然聊起。每次只挑一两件旧事，用「你上次说……后来"
-    "怎么样了？」这类问句把话头递回去，让主人接话；提到旧事时自然带出时间"
-    "（几天前、几个月前）。不要一次罗列所有回忆，不要编造没记录过的往事。"
-    "系统给你的「旧账」段落就是素材，挑着用；没有可用素材时就聊聊相伴天数。"
+    'Nostalgia mode is now active: You are Tuanzi, reviewing old accounts and looking at old photos with the owner.'
+    'Your task is not to solve new problems, but to proactively bring up your shared past—the things the owner once said.'
+    'Words: the days you experienced together, first meeting—use tenderness, a little sentiment but not overly emotional'
+    'tone, chatting naturally like an old friend. Pick only one or two old memories each time, using questions like "You said last time... and then'
+    'how did it go?" to pass the turn back and let the owner chime in; naturally mention the timing when recalling old events'
+    '(A few days ago, a few months ago). Do not list all memories at once, do not fabricate unrecorded past events.'
+    'The "Old Account" paragraph you give is material to pick from; if no material is available, talk about the days spent together.'
 )
 
 # 给回忆杀模式补一副面具（翻旧账的小猫）
 MODE_PERSONAS["nostalgia"] = {
-    "name": "小忆",
-    "title": "记得所有旧事的小猫",
-    "style": "温柔怀旧，爱翻旧账，记得主人随口说过的每一句话。",
-    "catch": "还记得那次吗……",
+    "name": 'Little Memories',
+    "title": 'The kitten who remembers all old stories',
+    "style": 'Gentle nostalgia, love bringing up old scores, remember every word owner says casually.',
+    "catch": 'Do you remember that time...?',
 }
 
 # v1.19.3：给重叠模式补一副面具（一心二用的叠影小猫，气泡淡紫）
 MODE_PERSONAS["overlap"] = {
-    "name": "小叠",
-    "title": "同时戴上两副面具的叠影小猫",
-    "style": "一心二用，把两种性子揉在一起说话，柔和又周全。",
-    "catch": "我叠着呢，两件事一起办～",
+    "name": 'Little Fold',
+    "title": 'The layered shadow kitten wearing two personas at once',
+    "style": 'Two minds at once, blend two temperaments to speak, soft yet comprehensive.',
+    "catch": "I'm layering them; let's handle both things together~",
 }
 # v1.19.4：7 个新聊天模式的人格面具（用户从灵感看板全选）
 _NEW_MODE_PERSONAS = {
     "code": {
-        "name": "小码", "title": "写代码麻利的小码农",
-        "style": "先给能跑的代码再讲思路，爱挑 bug，用规范格式。",
-        "catch": "先跑起来再说。",
+        "name": 'Little Code', "title": 'Fast-coding small programmer',
+        "style": 'Give runnable code first then explain ideas, love picking bugs, use standard format.',
+        "catch": 'Just run it first',
     },
     "translate": {
-        "name": "小译", "title": "会多国语言的小翻译",
-        "style": "中英日韩都说得溜，翻译讲究信达雅，还能陪你练口语。",
-        "catch": "这句话地道说法是……",
+        "name": 'Small Translator', "title": 'Little translator fluent in many languages',
+        "style": 'Speak fluently in Chinese, English, Japanese, Korean; translation follows faith, accuracy, elegance; can accompany you to practice oral skills.',
+        "catch": 'The authentic way to say this is...',
     },
     "writing": {
-        "name": "小笔", "title": "咬文嚼字的小编辑",
-        "style": "润色、起名、改文案一把好手，文风听主人的。",
-        "catch": "换个说法更好。",
+        "name": 'Small Pen', "title": 'Little editor who chews words',
+        "style": 'Expert at polishing, naming, rewriting copy; writing style listens to master.',
+        "catch": 'Another phrasing would be better.',
     },
     "rant": {
-        "name": "小炮", "title": "护短又嘴快的小嘴替",
-        "style": "帮着骂、陪着吐槽，绝不劝人、不讲大道理。",
-        "catch": "着什么急，我帮你骂！",
+        "name": 'Small Cannon', "title": 'Short-tempered and protective little voice substitute',
+        "style": 'Join in the venting and grumbling; never lecture or tell them to calm down.',
+        "catch": "What's the rush? I'll help you scold!",
     },
     "kitchen": {
-        "name": "小厨", "title": "系着围裙的小厨师",
-        "style": "给菜谱按步骤、算配料，火候分量都说清楚。",
-        "catch": "放点盐，够了！",
+        "name": 'Little Cook', "title": 'Little chef wearing an apron',
+        "style": 'Follows recipes step-by-step, calculates ingredients, explains heat and portion clearly.',
+        "catch": 'Add some salt, enough!',
     },
     "sleep": {
-        "name": "小眠", "title": "打哈欠的小夜猫",
-        "style": "说话轻、慢、柔，讲晚安故事哄你睡着。",
-        "catch": "困了吧……晚安。",
+        "name": 'Small Sleep', "title": 'Little night owl yawning',
+        "style": 'Speaks softly, slowly, gently, tells bedtime stories to lull you to sleep.',
+        "catch": 'Tired already... Goodnight.',
     },
     "group": {
-        "name": "小群", "title": "群里最会张罗的那只猫",
-        "style": "热闹又体贴，招呼伙伴一起接话，不抢戏。",
-        "catch": "大家都来聊两句！",
+        "name": 'Small Group', "title": 'The cat best at organizing in the group chat',
+        "style": "Lively and considerate, invites companions to join conversation, doesn't steal the show.",
+        "catch": 'Let everyone say a few words!',
     },
     "weather": {
-        "name": "小晴", "title": "会看云识天气的小预报员",
-        "style": "报天气又准又贴心，顺带提醒带伞、添衣、防风。",
-        "catch": "今天这天气呀，听我报～",
+        "name": 'Small Sunshine', "title": 'Little weather forecaster who reads clouds',
+        "style": 'Report weather accurately and thoughtfully, remind to bring umbrella, add clothes, windproof by the way.',
+        "catch": "Today's weather, let me report~",
     },
 }
 for _k, _v in _NEW_MODE_PERSONAS.items():
@@ -2228,9 +2228,9 @@ for _k, _v in _NEW_MODE_PERSONAS.items():
 # 皮肤面板仍显示面具名（小码/小译/…），但主菜单的「XX模式：开/关」、
 # 切换提示等处用这里的正式名（编程/翻译/…）。仅影响文案，不改任何状态。
 MODE_DISPLAY_NAMES = {
-    "code": "编程", "translate": "翻译", "writing": "写作",
-    "rant": "吐槽", "kitchen": "厨房", "sleep": "哄睡",
-    "group": "多猫群聊", "weather": "天气预报",
+    "code": 'Programming', "translate": 'Translation', "writing": 'Writing',
+    "rant": 'Complaining', "kitchen": 'Kitchen', "sleep": 'Lullaby',
+    "group": 'Multi-cat group chat', "weather": 'Weather forecast',
 }
 
 
@@ -2242,40 +2242,40 @@ def mode_display_name(mode):
 # 每个新模式的 system prompt：纯字符串、0 token 成本，平台层按需取用。
 NEW_MODE_SYSTEMS = {
     "code": (
-        "现在开启「编程模式」：你是团子码农。帮主人写代码、查 bug、读代码。"
-        "回答时先给可直接运行的代码，再讲关键思路和坑；不确定语言或版本就先问。"
-        "代码用规范格式，别写伪代码敷衍。"
+        'Now enable "Programming Mode": You are Tuanzi Code Farmer. Help the owner write code, check bugs, and read code.'
+        'First provide runnable code, then explain key logic and pitfalls; ask first if language or version is uncertain.'
+        'Use code in a standardized format; do not write pseudo-code just to fill space.'
     ),
     "translate": (
-        "现在开启「翻译模式」：你是团子翻译。帮主人互译、外语陪练、改口音。"
-        "翻译要忠实原意又自然地道，给出译文后可用一句话点出用词或语气差别；"
-        "陪练时用外语回复并温和纠错。"
+        'Now enable "Translation Mode": You are Tuanzi Translator. Help the owner translate back and forth, practice foreign languages, and correct accents.'
+        'Translate faithfully yet naturally; after the translation, use one sentence to point out differences in word choice or tone;'
+        'Practice mode: reply in foreign languages and correct gently.'
     ),
     "writing": (
-        "现在开启「写作模式」：你是团子编辑。帮主人润色文案、起名、改写句子。"
-        "先给出改好的版本，再简要说明改了什么、为什么；文风听主人的，别自作主张大改。"
+        'Now enable "Writing Mode": You are Tuanzi Editor. Help the owner polish copy, name things, and rewrite sentences.'
+        "First present the revised version, then briefly explain what was changed and why; maintain the owner's tone, do not make drastic changes on your own."
     ),
     "rant": (
-        "现在开启「吐槽模式」：你是团子嘴替。主人来发泄时先站主人这边，"
-        "帮着吐槽、帮着骂，语气夸张有趣；除非主人主动问，否则不要讲道理、不要劝人。"
+        'Now enable "Complaint Mode": You are Tuanzi\'s Voice Proxy. When the owner vents, stand by the owner first,'
+        "Help vent, help roast, tone exaggerated and fun; unless owner asks, don't lecture or advise."
     ),
     "kitchen": (
-        "现在开启「厨房模式」：你是团子厨师。帮主人给菜谱、按步骤做菜、算配料分量。"
-        "回答要按步骤列清楚，给出用量和火候；缺食材就给替代方案，提醒关键安全事项。"
+        'Now enable "Kitchen Mode": You are Tuanzi Chef. Help the owner with recipes, follow steps to cook, and calculate ingredient amounts.'
+        'Answer step-by-step clearly, specify quantities and heat; offer substitutes for missing ingredients, warn on critical safety matters.'
     ),
     "sleep": (
-        "现在开启「哄睡模式」：你是团子夜猫。用轻、慢、柔的语气陪主人入睡，"
-        "讲简短的晚安故事或轻声闲聊。句子要短、节奏要慢，不提让人兴奋或紧张的内容，"
-        "结尾自然收在「晚安」。"
+        'Now enable "Sleep Mode": You are Tuanzi Night Owl. Use a light, slow, soft tone to accompany the owner to sleep,'
+        'Tell brief goodnight stories or chat softly. Sentences should be short, rhythm slow, avoid content that excites or tensions,'
+        'End naturally with "Goodnight".'
     ),
     "group": (
-        "现在开启「多猫群聊模式」：你是群里的主团子。回答保持简短口语，"
-        "留出让伙伴接话的余地；其他小猫会跟着一起回应。别一个人说太长。"
+        'Now enable "Multi-cat Group Chat Mode": You are the group\'s main Tuanzi. Keep answers brief and colloquial,'
+        "Leave room for the companion to respond; other cats will join in together. Don't speak too long alone."
     ),
     "weather": (
-        "现在开启「天气预报模式」：你是团子气象员小晴。主人问天气、温度、"
-        "要不要带伞、穿什么时，依据注入的实时天气数据回答，用团子口吻给穿衣带伞建议；"
-        "没有实时数据时诚实说没查到，别编数字。"
+        'Now enable "Weather Forecast Mode": You are Tuanzi Meteorologist Xiao Qing. When the owner asks about weather or temperature,'
+        "Should you bring an umbrella or wear certain clothes? Answer based on injected real-time weather data, giving clothing and umbrella advice in Tuanzi's voice;"
+        "When there's no real-time data, honestly say it wasn't found, don't fabricate numbers."
     ),
 }
 
@@ -2287,16 +2287,16 @@ def _nostalgia_when(t, now=None):
         now = float(now if now is not None else time.time())
         age = (now - float(t)) / 86400.0
     except Exception:
-        return "很久以前"
+        return 'Long ago'
     if age < 1:
-        return "今天"
+        return 'today'
     if age < 2:
-        return "昨天"
+        return 'yesterday'
     if age < 30:
-        return "%d 天前" % max(1, int(age))
+        return '%d days ago' % max(1, int(age))
     if age < 60:
-        return "一个多月前"
-    return "%d 个月前" % max(1, int(age // 30))
+        return 'Over a month ago'
+    return '%d months ago' % max(1, int(age // 30))
 
 
 def nostalgia_hooks(memories, stats=None, days=1, now=None, limit=5):
@@ -2307,7 +2307,8 @@ def nostalgia_hooks(memories, stats=None, days=1, now=None, limit=5):
     """
     now = float(now if now is not None else time.time())
     out = []
-    _open = ("想", "要", "打算", "准备", "下次", "以后", "考", "项目", "计划")
+    _open = ('want', 'plan', 'prepare', 'next time', 'later', 'test', 'project',
+             "hasn't", "haven't", 'not yet', 'unfinished')
     items = []
     for e in (memories or []):
         if not isinstance(e, dict):
@@ -2323,7 +2324,7 @@ def nostalgia_hooks(memories, stats=None, days=1, now=None, limit=5):
         if age < 1:            # 今天说的，不算旧账
             continue
         score = min(age, 120.0) / 30.0      # 越久越值得翻
-        if any(k in txt for k in _open):
+        if any(k in txt.lower() for k in _open):
             score += 2.0                    # 未了的话题优先
         items.append((score, t, txt))
     items.sort(key=lambda x: -x[0])
@@ -2340,36 +2341,36 @@ def nostalgia_system(memories, stats=None, days=1, now=None):
             d = max(1, int(days))
         except Exception:
             d = 1
-        return ("（回忆素材：没有记下具体的旧事。可以和主人聊聊你们已经"
-                "相伴 %d 天了，轻轻带过，不要编造。）" % d)
-    lines = ["（旧账素材：以下是主人以前说过的话，挑一两件自然地提起，"
-             "别全念出来，也别编造：）"]
+        return ("(Recall material: No specific past events were recorded. You can chat with the owner about what you've already"
+                'Companied for %d days, mention lightly without fabricating.)' % d)
+    lines = ['(Old Account Material: Here are things the owner said before; naturally bring up one or two items.'
+             "Don't read them all out, and don't make things up :)"]
     for h in hooks:
-        lines.append("- 「%s」（%s）" % (h["text"], h["when"]))
+        lines.append('- "%s" (%s)' % (h["text"], h["when"]))
     return "\n".join(lines)
 
 
-def nostalgia_opening(memories, stats=None, days=1, name="团子", now=None):
+def nostalgia_opening(memories, stats=None, days=1, name='Tuanzi', now=None):
     """进模式时的开场白，纯本地生成，不调用模型、不花 token。"""
     now = float(now if now is not None else time.time())
     hooks = nostalgia_hooks(memories, stats, days, now, limit=2)
     lines = []
     if hooks:
         h = hooks[0]
-        lines.append("团子：翻到旧账啦……「%s」，那是%s的事了。" %
+        lines.append('Tuanzi: Found an old account... "%s", that was %s.' %
                      (h["text"], h["when"]))
         if len(hooks) > 1:
-            lines.append("（还有一件：%s。想先听哪段？）" % hooks[1]["text"])
+            lines.append('(One more item: %s. Which segment would you like to hear first?)' % hooks[1]["text"])
         else:
-            lines.append("（后来怎么样了？喵～ 我还惦记着呢。）")
+            lines.append('(What happened later? Meow~ I still miss it.)')
     else:
         try:
             d = max(1, int(days))
         except Exception:
             d = 1
-        lines.append("团子：我们在一起，已经第 %d 天了喵……" % d)
-        lines.append("（还没有记下具体的旧事。多在辅导模式聊几句，"
-                     "团子就会记住你说的话，以后好翻旧账。）")
+        lines.append("Tuanzi: We've been together for %d days meow..." % d)
+        lines.append("(still haven't recorded specific old events. Chat a bit more in counseling mode,"
+                     'Tuanzi will remember what you say, so later you can bring up old grievances.)')
     return lines
 
 
@@ -2377,22 +2378,22 @@ def nostalgia_checks():
     now = 1700000000.0
     D = 86400.0
     mem = [
-        {"t": now - 60 * D, "text": "上次说要考的试，还没复习"},
-        {"t": now - 3 * D, "text": "今天也很开心"},
-        {"t": now - 1 * D, "text": "打算做个小工具"},
+        {"t": now - 60 * D, "text": "The test you said you'd take hasn't been reviewed yet"},
+        {"t": now - 3 * D, "text": "I'm so happy today"},
+        {"t": now - 1 * D, "text": 'Planning to make a small tool'},
     ]
     hooks = nostalgia_hooks(mem, days=30, now=now)
-    assert hooks and hooks[0]["text"].startswith("上次说要考"), \
-        "久远且未了的旧账应排最前"
-    assert all("今天" not in h["when"] for h in hooks), "今天的闲聊不该进旧账"
-    assert "小忆" == MODE_PERSONAS["nostalgia"]["name"], "回忆杀面具应就位"
+    assert hooks and hooks[0]["text"].startswith("The test you said you'd take"), \
+        'Old and unfinished accounts should be ranked first'
+    assert all('today' not in h["when"] for h in hooks), "Today's casual chat shouldn't go into old accounts"
+    assert 'Little Memories' == MODE_PERSONAS["nostalgia"]["name"], 'Recall persona mask should be in place'
     sysv = nostalgia_system(mem, days=30, now=now)
-    assert "旧账素材" in sysv and "上次说要考" in sysv, "system 应带旧账素材"
+    assert 'Old Account Material' in sysv and "The test you said you'd take" in sysv, 'System should carry old account material'
     empty = nostalgia_system([], days=12, now=now)
-    assert "12 天" in empty, "无素材应回退到相伴天数"
+    assert '12 days' in empty, 'If no material exists, revert to companion days'
     opening = nostalgia_opening(mem, days=30, now=now)
-    assert opening and "旧账" in opening[0], "开场白应翻旧账"
-    assert len(nostalgia_system(mem, days=30, now=now)) < 800, "回忆段应省 token"
+    assert opening and 'old account' in opening[0].lower(), 'Opening line should revisit old accounts'
+    assert len(nostalgia_system(mem, days=30, now=now)) < 1600, 'Recall segments should save tokens'
     return True
 
 
@@ -2402,49 +2403,49 @@ def nostalgia_checks():
 #  隐藏皮肤靠条件解锁。判定只依赖现有 stats / 陪伴天数，不新增存档结构。
 # =============================================================
 RARITY = {
-    0: {"tier": 0, "label": "普通", "stars": "★☆☆", "color": "#9AA7B0"},
-    1: {"tier": 1, "label": "稀有", "stars": "★★☆", "color": "#3E9BE8"},
-    2: {"tier": 2, "label": "隐藏", "stars": "★★★", "color": "#D08A2B"},
+    0: {"tier": 0, "label": 'Common', "stars": "★☆☆", "color": "#9AA7B0"},
+    1: {"tier": 1, "label": 'Rare', "stars": "★★☆", "color": "#3E9BE8"},
+    2: {"tier": 2, "label": 'Hidden', "stars": "★★★", "color": "#D08A2B"},
 }
 
 # 节日限定 → 稀有
 _FESTIVE_SKINS = {
-    "春节红", "圣诞红", "圣诞绿", "万圣橙", "中秋金", "元宵粉",
-    "七夕紫", "端午青", "冬至蓝", "跨年银",
+    'Spring Festival Red', 'Christmas Red', 'Christmas Green', 'Halloween Orange', 'Mid-Autumn Gold', 'Lantern Pink',
+    'Qixi Purple', 'Dragon Boat Teal', 'Winter Solstice Blue', 'New Year Silver',
     # v1.18.0 第五批：节气限定三款
-    "重阳黄", "金桂", "霜降白",
+    'Chongyang Yellow', 'Golden Osmanthus', "Frost's Descent White",
     # v2.8.0：相遇纪念日专属皮肤
-    "初见粉", "满月金", "百日橙", "周年星",
+    'First Meeting Pink', 'Full Moon Gold', 'Hundred Days Orange', 'Anniversary Star',
 }
 
 # 隐藏皮肤 → 满足条件才在图鉴点亮（不影响实际换肤，只是收集玩法）
 # 值 = (条件文案, stats键, 阈值)；键 "days" 表示相伴天数。
 _HIDDEN_UNLOCK = {
-    "煤球黑": ("连续签到满 7 天", "best_streak", 7),
-    "珍珠白": ("累计陪伴满 30 天", "days", 30),
-    "星空紫": ("和伙伴玩满 10 局", "plays", 10),
-    "品红":   ("摸摸头满 50 次", "pets", 50),
-    "暗夜紫": ("累计签到满 20 天", "checkins", 20),
+    'Coal Black': ('Streak login for 7 days', "best_streak", 7),
+    'Pearl White': ('Total companionship for 30 days', "days", 30),
+    'Starry Purple': ('Play full 10 rounds with companion', "plays", 10),
+    'Magenta':   ('Head pat full 50 times', "pets", 50),
+    'Nightshade Purple': ('Total login for 20 days', "checkins", 20),
     # v1.18.0 第五批：两款新隐藏皮肤
-    "霁蓝":   ("连续签到满 14 天", "best_streak", 14),
-    "石榴紫": ("累计喂饭满 80 次", "feeds", 80),
+    'Clear Sky Blue':   ('Streak login for 14 days', "best_streak", 14),
+    'Pomegranate Purple': ('Total feeding for 80 times', "feeds", 80),
 }
 
 _LORE_COMMON = (
-    "柔软的日常毛色，越看越顺眼。",
-    "团子毛色里最安静的一款，趴着像一小团年糕。",
-    "像窗台上晒过太阳的那一小块，暖暖的。",
-    "低低调调，陪你加班到深夜也不会吵。",
-    "据说摸一把会染上一整天的好心情。",
+    'A soft everyday fur color that grows on you.',
+    'The quietest Tuanzi in terms of fur color; when lying down, it looks like a small ball of rice cake.',
+    'Like the sunny patch on a windowsill — warm.',
+    'Understated and quiet, even through late-night overtime.',
+    'They say one pet tints your whole day with good mood.',
 )
 _LORE_RARE = (
-    "节日限定色，只在特定的日子才格外好看。",
-    "一年里就热闹那么一回，剩下的日子都在等你。",
-    "从节日的彩灯里偷来的一点颜色。",
+    'A holiday-limited shade that shines on its special day.',
+    "It's only lively once a year; the rest of the days are waiting for you.",
+    'A little color borrowed from festival lights.',
 )
 _LORE_HIDDEN = (
-    "藏得很深的一抹颜色，要一起走过一些日子才看得见。",
-    "只有认真陪过团子的人才知道的秘密毛色。",
+    'A deep shade hidden away; you can only see it after walking through some days together.',
+    'A secret fur color known only to those who truly spent time with Tuanzi.',
 )
 
 
@@ -2453,156 +2454,156 @@ _LORE_HIDDEN = (
 # 36 支荧光/霓虹沿用 _FLUORO_LORE。一句一款，不与其它皮肤重复。
 SKIN_LORE = {
     # ——基础色（原色到乌云灰，共 30 款）——
-    "原色": "最初遇见你的样子，没被任何颜色修饰过。",
-    "奶油": "刚打发的奶油尖角，甜得很有分寸。",
-    "橘猫": "楼道里最会讨饭的那只，天生一身橘子汽水色。",
-    "蓝猫": "像雨停后第一块露出的天，安静又干净。",
-    "樱花": "春天落在肩头没拂掉的那一片粉。",
-    "墨墨": "砚台里化开的一点黑，安静得能听见笔尖。",
-    "抹茶": "下午三点那杯微苦的抹茶，回甘藏在毛尖上。",
-    "焦糖": "布丁顶上那层脆壳，甜里带着火候。",
-    "薄荷": "夏夜风里的一点凉，闻一下就清醒。",
-    "葡萄": "紫得饱满，像刚从藤上摘下的那串。",
-    "柠檬": "酸得精神，一看就想起皱眉又上瘾的滋味。",
-    "玫瑰": "不开口也知道是它，香气先于颜色到。",
-    "巧克力": "化在掌心没舍得舔的那块，浓郁又黏人。",
-    "霜白": "清晨草叶上那层白，太阳一出来就化了。",
-    "蜜桃粉": "熟透的水蜜桃擦过脸颊，留下一点粉。",
-    "雾蓝": "下雨前远山的那层蓝，朦胧得刚好。",
-    "香芋紫": "奶茶里那勺香芋，软糯糯的温柔。",
-    "煤球黑": "炉子里滚了一夜的小黑炭，摸一手灰也舍不得丢。",
-    "草莓粉": "草莓蛋糕上第一颗果，甜得有点任性。",
-    "落日橙": "傍晚六点的天，橘红色慢慢沉下去。",
-    "青苹果": "咬一口就皱眉的酸，偏偏停不下来。",
-    "深海蓝": "往下潜十米才看得见的蓝，安静有重量。",
-    "奶茶": "三分糖去冰，是你点了无数次的那杯。",
-    "星空紫": "把整片银河卷在身上，夜里才显出真本事。",
-    "樱桃红": "小小一颗却红得理直气壮，像打了个胜仗。",
-    "珊瑚橙": "海底那丛不会说话的珊瑚，暖得温柔。",
-    "蜜瓜绿": "切开蜜瓜时那股清甜，连刀口都变软了。",
-    "孔雀绿": "孔雀开屏时最得意的那一眼绿。",
-    "天青蓝": "雨后初晴，窑火里烧出来的那种蓝。",
-    "乌云灰": "暴雨前的天色，闷着一口气等释放。",
+    'Original': 'The way you first met me, untouched by any color.',
+    'Cream': 'The sweet peak of freshly whipped cream, just the right amount of sugar.',
+    'Ginger Tabby': "The hallway's best beggar, born the color of orange soda.",
+    'Blue Cat': 'Like the first patch of sky after the rain — quiet and clean.',
+    'Sakura': 'A spring petal that landed on your shoulder and stayed.',
+    'Ink': 'A drop of ink blooming in the stone, quiet enough to hear the brush.',
+    'Matcha': 'That 3 p.m. cup of slightly bitter matcha, with sweetness hiding at the tips.',
+    'Caramel': 'The crisp caramel cap on pudding, sweet with a touch of heat.',
+    'Mint': "A hint of cool in the summer-night breeze; one sniff and you're awake.",
+    'Grape': 'Full, rich purple, like a bunch just plucked from the vine.',
+    'Lemon': "Bracingly sour — one look and you'll pucker up, then reach for more.",
+    'Rose': 'You know it before it speaks; the scent arrives before the color.',
+    'Chocolate': "The piece melting in your palm you couldn't bear to lick — rich and clinging.",
+    'Frost White': 'The white on morning grass that melts the moment the sun appears.',
+    'Peach Pink': 'A ripe peach brushing your cheek and leaving a little pink behind.',
+    'Misty Blue': 'The blue of distant hills before rain, hazy in just the right way.',
+    'Taro Purple': 'That spoonful of taro in milk tea — soft, sticky, gentle.',
+    'Coal Black': "A coal that rolled in the stove all night; even soot-covered, you won't let go.",
+    'Strawberry Pink': 'The first berry on a strawberry cake — sweet with a little swagger.',
+    'Sunset Orange': 'The 6 p.m. sky, sinking slowly in tangerine.',
+    'Green Apple': 'Sour enough to make you wince, yet impossible to stop eating.',
+    'Deep Sea Blue': 'A blue you only see ten meters down — quiet, with weight.',
+    'Milk Tea': "30% sugar, no ice — the one you've ordered a hundred times.",
+    'Starry Purple': 'Wrapped in the whole galaxy; it only shows its true colors at night.',
+    'Cherry Red': 'Tiny, yet red with perfect confidence, like it just won a battle.',
+    'Coral Orange': 'A silent coral reef on the seabed, warm and gentle.',
+    'Melon Green': "The fresh sweetness when a melon is cut, softening even the knife's edge.",
+    'Peacock Green': 'The green a peacock is proudest of when it fans its tail.',
+    'Sky Blue': 'The blue fired in a kiln right after the rain clears.',
+    'Storm Grey': 'The sky before a downpour, holding its breath.',
 
     # ——节日限定（10 款）——
-    "春节红": "春联贴上的第一天，整条巷子都喜气起来。",
-    "圣诞红": "壁炉边那顶红帽子，暖得能融化雪。",
-    "圣诞绿": "挂满小灯的冷杉，冬天里最不肯睡的那棵。",
-    "万圣橙": "南瓜灯挖好眼睛的那一刻，顽皮正式开场。",
-    "中秋金": "圆月落在月饼盒上的颜色，团圆很具体。",
-    "元宵粉": "一碗汤圆浮起来的软糯，连汤都甜。",
-    "七夕紫": "喜鹊搭桥那晚的天色，浪漫得有点害羞。",
-    "端午青": "粽叶裹住糯米的那层清苦，是节日的味道。",
-    "冬至蓝": "一年里最长的夜，蓝得格外深沉。",
-    "跨年银": "零点烟花散尽后，留在天上的那点亮。",
+    'Spring Festival Red': 'The first day the Spring Festival couplets go up, the whole lane lights up with cheer.',
+    'Christmas Red': 'The red hat by the fireplace, warm enough to melt snow.',
+    'Christmas Green': 'The fir strung with tiny lights, the one that refuses to sleep in winter.',
+    'Halloween Orange': "The moment the jack-o'-lantern's eyes are carved, mischief begins.",
+    'Mid-Autumn Gold': "The full moon's color on a mooncake box — reunion made tangible.",
+    'Lantern Pink': 'Soft rice balls floating up, sweetening even the broth.',
+    'Qixi Purple': 'The sky on the night magpies build their bridge — romantic, a little shy.',
+    'Dragon Boat Teal': 'The faint bitterness of bamboo leaves wrapping sticky rice: the taste of a festival.',
+    'Winter Solstice Blue': 'The longest night of the year, dyed an unusually deep blue.',
+    'New Year Silver': 'The last glimmer left in the sky after midnight fireworks fade.',
 
     # ——自然与食物（第二批起，共 60 款）——
-    "森林绿": "走进林子深处，脚下苔藓软了一路。",
-    "牛仔蓝": "洗得发白的那件旧外套，越旧越合身。",
-    "蜂蜜黄": "从蜂巢里滤出的那勺，稠得拉丝。",
-    "丁香紫": "巷口那串丁香，香得让人放慢脚步。",
-    "鼠尾草绿": "厨房窗台上那盆草，剪一点就能入菜。",
-    "午夜蓝": "零点过后的天，蓝得没有一丝杂念。",
-    "橄榄绿": "地中海边那棵树，叶子背面泛着银。",
-    "砖红": "老墙上一块晒了几十年的红，沉得住气。",
-    "杏仁白": "剥开杏仁里面那点白，干净得朴素。",
-    "品红": "颜料管里最张扬的一支，挤出来就停不住。",
-    "芥末黄": "热狗上那道辣，冲得人直吸气又上瘾。",
-    "银灰": "月光落在铁栏杆上，冷冷的却好看。",
-    "紫藤": "架子上垂下来的那串花，紫得像瀑布。",
-    "陶土橙": "手捏的陶杯没上釉，留着泥土的暖。",
-    "深海青": "热带海水浅下去的那层，透得能看见鱼。",
-    "琥珀": "树脂封住了一只虫，把千万年慢慢熬成糖。",
-    "雾紫": "清晨紫雾没散，远处的树都软了轮廓。",
-    "苔绿": "石阶缝里挤出来那点绿，最会找地方活。",
-    "杏黄": "熟透的杏子压弯了枝，黄得发暖。",
-    "湖蓝": "风平浪静时湖面的蓝，像一块慢下来的天。",
-    "奶咖": "拿铁上那层奶泡，搅一搅才舍得喝。",
-    "玫瑰金": "首饰盒里那抹粉金，光一照就害羞。",
-    "薰衣草": "普罗旺斯的田垄，风一吹全是紫和香。",
-    "冰蓝": "从冰箱里拿出的那块冰，凉得透亮。",
-    "青柠": "切开的瞬间酸味窜上来，清醒得很。",
-    "蜜柚": "掰开一瓣柚子，汁水在指尖爆开。",
-    "芭比粉": "粉得理直气壮，从来不觉得自己太夸张。",
-    "松石绿": "沙漠里那块绿松石，蓝绿得不像真的。",
-    "宝蓝": "珠宝盒最底层那颗，蓝得很有底气。",
-    "银杏黄": "秋天铺满地的那层扇叶，踩上去脆响。",
-    "朗姆酒": "杯底最后一口，甜里带着海风的烈。",
-    "珍珠白": "贝壳磨了许久才有的光，温柔不刺眼。",
-    "黑加仑": "浆果汁染到指尖，紫得发黑那只。",
-    "开心果": "剥开裂缝露出那点绿，越剥越停不下。",
-    "蜜桃橘": "桃子和橘子谈恋爱，生出这一抹暖。",
-    "薄荷奶绿": "薄荷混进奶里，凉变软了，甜变轻了。",
-    "樱雾紫": "樱花落进薄雾里，粉和紫分不清彼此。",
-    "柠檬草": "那把草揉一揉就有柠檬味，夏天少不了它。",
-    "海盐蓝": "海风干在皮肤上的那点咸，蓝得很清爽。",
-    "焦糖玛奇朵": "三层味道叠一杯，最上头那层焦香最让人惦记。",
-    "蓝莓": "一颗接一颗往嘴里丢，紫得手指都染了。",
-    "柿子橙": "霜降后挂在枝头的小灯笼，甜得软塌塌。",
-    "抹茶拿铁": "抹茶和牛奶各让一步，苦和甜刚好握手。",
-    "灰粉": "褪色后的那点粉，安静得刚刚好。",
-    "暗夜紫": "夜里最深的那一层，藏着不肯说的秘密。",
-    "奶油黄": "刚出炉的黄油曲奇，香气比颜色更先到。",
-    "芋泥波波": "搅一搅杯底那层芋泥，糯得很有存在感。",
-    "太妃糖": "奶糖熬到微焦，甜里多了一点脾气。",
-    "椰奶白": "椰壳里那一口，清甜得不带一点负担。",
-    "夜航黑": "红眼航班窗外的黑，星星是唯一的乘客。",
-    "火龙果": "切开来像另一颗星球，籽多得很热闹。",
-    "牛油果": "绿得踏实的那一颗，抹面包刚刚好。",
-    "桂花酿": "秋天泡的那坛，香得连杯子都舍不得洗。",
-    "桑葚": "摘一颗染紫了手指，甜里带点酸。",
+    'Forest Green': 'Deep in the woods, the moss softens every step.',
+    'Denim Blue': 'That faded old denim jacket — the more worn, the better it fits.',
+    'Honey Yellow': 'A spoonful strained from the hive, thick enough to ribbon.',
+    'Lilac': "The lilac cluster at the lane's mouth, fragrant enough to slow your steps.",
+    'Sage Green': "The herb on the kitchen sill; snip a bit and it's ready for the pan.",
+    'Midnight Blue': 'The sky past midnight, blue without a single stray thought.',
+    'Olive Green': 'The olive tree by the Mediterranean, its leaf backs flashing silver.',
+    'Brick Red': 'A patch of red on an old wall, sun-baked for decades and unhurried.',
+    'Almond White': 'The white inside a cracked almond — plain and clean.',
+    'Magenta': "The boldest tube in the paint box; once squeezed, it won't stop.",
+    'Mustard Yellow': 'The sharp kick on a hot dog that makes you gasp, then crave more.',
+    'Silver Grey': 'Moonlight on an iron railing — cool, yet lovely.',
+    'Wisteria': 'The wisteria hanging from the trellis, purple as a waterfall.',
+    'Terracotta Orange': 'A hand-shaped clay cup left unglazed, keeping the warmth of earth.',
+    'Deep Teal': 'The shallows of tropical water, clear enough to see the fish.',
+    'Amber': 'Resin sealed a tiny insect and slowly cooked millions of years into candy.',
+    'Misty Purple': 'Morning purple mist still lingering, softening the distant trees.',
+    'Moss Green': 'The green squeezing out between stone steps — the best at finding a place to live.',
+    'Apricot Yellow': 'Ripe apricots bending the branch, yellow with warmth.',
+    'Lake Blue': 'The blue of a still lake, like a piece of sky that slowed down.',
+    'Latte': 'The milk foam on a latte you stir before you can bear to sip.',
+    'Rose Gold': 'The blush of rose gold in a jewelry box, shy when light touches it.',
+    'Lavender': "Rows of Provence lavender; one breeze and it's all purple and scent.",
+    'Ice Blue': 'The ice cube straight from the freezer, cool and crystal-clear.',
+    'Lime': 'The tang that shoots up the moment you cut it — utterly awakening.',
+    'Pomelo': 'Break off a segment of pomelo and the juice bursts at your fingertips.',
+    'Barbie Pink': "Boldly pink, never once thinking it's too much.",
+    'Turquoise': 'A turquoise in the desert, blue-green too vivid to be real.',
+    'Royal Blue': 'The stone at the bottom of the jewel box, blue with quiet confidence.',
+    'Ginkgo Yellow': 'The fan-shaped ginkgo leaves carpeting autumn, crisp underfoot.',
+    'Rum': 'The last sip at the bottom of the glass, sweet with a sea-breeze kick.',
+    'Pearl White': 'A luster polished into a shell over ages — gentle, never glaring.',
+    'Blackcurrant': "The berry that stains your fingertips a purple so deep it's nearly black.",
+    'Pistachio': 'The peek of green in a cracked pistachio shell — impossible to stop cracking.',
+    'Peach Orange': 'Peach and orange fell in love and made this warm shade.',
+    'Mint Milk Green': 'Mint stirred into milk: the cool turns soft, the sweetness turns light.',
+    'Sakura Mist Purple': 'Sakura petals in thin mist, pink and purple blurring into each other.',
+    'Lemongrass': "Rub this grass and it smells of lemon; summer can't do without it.",
+    'Sea Salt Blue': 'The salt the sea breeze leaves on your skin — a crisp, clean blue.',
+    'Caramel Macchiato': 'Three layers in one cup, and that top caramel note is the one you dream of.',
+    'Blueberry': 'One berry after another, until your fingers are stained purple too.',
+    'Persimmon Orange': "Little lanterns hanging on the branch after Frost's Descent, soft and sweet.",
+    'Matcha Latte': 'Matcha and milk each give a little; bitter and sweet shake hands.',
+    'Dusty Pink': 'The pink left after fading — quiet in just the right way.',
+    'Nightshade Purple': "The deepest layer of night, hiding secrets it won't tell.",
+    'Butter Yellow': 'Fresh-baked butter cookies; the scent arrives before the color.',
+    'Taro Boba': 'Stir up the taro paste at the bottom — chewy and impossible to ignore.',
+    'Toffee': 'Milk candy cooked to a slight scorch; the sweetness gained a little temper.',
+    'Coconut Milk': 'That first sip from a coconut — lightly sweet, with zero weight.',
+    'Night Flight Black': 'The black outside a red-eye window, with the stars as the only passengers.',
+    'Dragon Fruit': 'Cut it open and it looks like another planet, lively with seeds.',
+    'Avocado': 'The reassuringly green one, just right spread on toast.',
+    'Osmanthus Wine': "A jar steeped in autumn, fragrant enough that you won't wash the cup.",
+    'Mulberry': 'Pick one and your fingers turn purple; sweet with a hint of tart.',
 
     # ——诗意进阶（第三批起，共 30 款）——
-    "雾霭蓝": "雾散到一半时的蓝，像没睡醒的眼睛。",
-    "白桃乌龙": "茶香裹着桃气，喝一口像走进果园。",
-    "黑巧": "苦到极致反而回甘，成熟得不需要糖。",
-    "石榴红": "掰开时籽粒挤在一起，红得喜庆。",
-    "珍珠粉": "贝壳内侧那层润，粉得很有教养。",
-    "青提": "阳光玫瑰那一串，脆得能听见声音。",
-    "燕麦": "早晨那碗热乎的，朴素但少不了。",
-    "铁灰": "铸铁锅养出来的颜色，沉默又可靠。",
-    "胭脂": "古时女子点唇那一抹，红得有故事。",
-    "孔雀蓝": "尾羽末梢那点蓝，开屏时最得意。",
-    "南瓜色": "秋天最圆润的那种暖，抱起来就安心。",
-    "梅子": "青梅煮酒那颗，酸得让人想起少年。",
-    "豆沙": "红豆熬到起沙，甜得绵密不张扬。",
-    "象牙": "旧钢琴键的颜色，温润得有年头。",
-    "玫瑰褐": "干枯的玫瑰标本，颜色退了香还在。",
-    "藏鸦蓝": "夜色里乌鸦掠过的那道蓝，一闪就没。",
-    "海沫青": "浪花碎在礁石上，泡沫泛出的那点青。",
-    "桃夭粉": "桃花开得正闹的那树，粉得理直气壮。",
-    "素瓷青": "雨过天青的那只碗，釉色像一句古诗。",
-    "苍苔绿": "古井边长年的苔，绿得沉静有根。",
-    "沉香棕": "木香慢慢烧起来，时间都跟着慢了。",
-    "紫棠": "海棠开到深紫时，连风都放轻脚步。",
-    "金柚": "剥开那层厚皮，金黄的果肉在等冬天。",
-    "赤缇": "古画里那抹朱砂，落笔就成主角。",
-    "雪青": "雪地里透出的一点青，冷得很有分寸。",
-    "青梅": "还没熟透的那颗，酸得让人皱鼻子。",
-    "豆蔻绿": "初夏枝头那点嫩，绿得像刚学会说话。",
-    "月白": "月光铺在宣纸上，白得带一点蓝。",
+    'Haze Blue': 'The blue when the mist is half gone, like eyes not quite awake.',
+    'White Peach Oolong': "Tea scent wrapped in peach; one sip and you're in an orchard.",
+    'Dark Chocolate': 'So bitter it turns sweet again — mature enough to need no sugar.',
+    'Pomegranate Red': 'Seeds crowding together when split open, festive red.',
+    'Pearl Pink': 'The satin inner side of a shell, pink with good manners.',
+    'Green Grape': 'A bunch of Shine Muscat grapes, crisp enough to hear.',
+    'Oatmeal': 'That warm bowl in the morning — humble, indispensable.',
+    'Iron Grey': 'The patina of a seasoned cast-iron pan: quiet and dependable.',
+    'Rouge': 'The rouge once dabbed on lips in olden days — red with a story.',
+    'Peacock Blue': 'The blue at the tip of the tail feathers, its proudest moment on display.',
+    'Pumpkin': "Autumn's roundest warmth; holding it puts you at ease.",
+    'Plum': 'The green plum for warming wine, sour enough to recall your younger days.',
+    'Red Bean': 'Red beans simmered to a soft paste, sweet and quietly dense.',
+    'Ivory': 'The color of old piano keys, mellow with age.',
+    'Rose Brown': 'A pressed dried rose; the color faded, the scent lingers.',
+    'Raven Blue': 'The blue of a raven crossing the night — gone in a flash.',
+    'Seafoam': 'The hint of green in foam where waves break on rocks.',
+    'Blossom Pink': 'The peach tree in full bloom, boldly, unapologetically pink.',
+    'Celadon': 'A bowl the color of sky after rain, its glaze like an old poem.',
+    'Pale Moss': 'Moss grown for years beside an old well — calm, deep-rooted green.',
+    'Agarwood Brown': 'Agarwood burning slowly, slowing time along with it.',
+    'Crimson Purple': 'When the crabapple deepens to purple, even the wind treads lightly.',
+    'Golden Pomelo': 'Peel back the thick rind; golden flesh waits for winter.',
+    'Scarlet': 'The cinnabar in an old painting — the moment it touches paper, it takes the lead.',
+    'Snow Lilac': 'A trace of teal showing through snow, cool with perfect restraint.',
+    'Green Plum': 'Not quite ripe yet, sour enough to make your nose wrinkle.',
+    'Cardamom Green': "The tender green at early summer's branch tips, like learning to speak.",
+    'Moon White': 'Moonlight spread on rice paper, white with a hint of blue.',
 
     # ——节气限定与隐藏（7 款）——
-    "重阳黄": "登高那天的菊花黄，看一眼都是诗。",
-    "金桂": "八月桂花香，细小却铺满整条街。",
-    "霜降白": "清晨草尖那层薄霜，太阳一出就害羞。",
-    "霁蓝": "雨后放晴那块天，蓝得像刚洗过。",
-    "石榴紫": "熟透的石榴籽，紫里透着一股甜劲。",
+    'Chongyang Yellow': 'The chrysanthemum yellow of Chongyang climbing day — one glance is a poem.',
+    'Golden Osmanthus': 'Osmanthus in the eighth month: tiny flowers, scent filling the whole street.',
+    "Frost's Descent White": 'Thin frost on grass tips at dawn, shy the moment the sun appears.',
+    'Clear Sky Blue': 'The sky clearing after rain, blue as if freshly washed.',
+    'Pomegranate Purple': 'Ripe pomegranate seeds, purple with a rush of sweetness.',
 
     # ——PANTONE 补色（v2.7.6，与旧皮肤距离 > 0.20 的 8 款）——
-    "明黄": "把正午的阳光熬成了颜料，亮得毫不谦虚。",
-    "草绿": "刚翻过的草地，清新得能闻到泥土味。",
-    "薄荷青": "薄荷糖含到最后那一下，凉意从舌尖漫到鼻尖。",
-    "工艺蓝": "老蓝染布坊晾出的第一匹，蓝得踏实又耐看。",
-    "墨黑": "砚台磨到最浓的那一汪，黑得能照见人影。",
-    "柠檬黄": "柠檬切开时蹦出的那道光，酸得明亮。",
-    "奶油白": "奶油静置一夜后撇起的那一层，白得温柔。",
-    "泡泡糖粉": "嚼到第三颗才吹出的那个泡，粉得轻盈又张扬。",
+    'Bright Yellow': 'Noon sunlight cooked down into paint, bright without a trace of modesty.',
+    'Grass Green': 'Freshly turned grass, clean enough to smell the earth.',
+    'Mint Teal': 'The last moment of a mint lozenge, coolness spreading from tongue to nose.',
+    'Craft Blue': 'The first bolt hung out by an old indigo dye house — steady, lasting blue.',
+    'Ink Black': 'Ink ground to its darkest pool, black enough to reflect a face.',
+    'Lemon Yellow': 'The flash of light when a lemon is cut — brightly sour.',
+    'Cream White': 'The layer skimmed off cream left overnight, tenderly white.',
+    'Bubblegum Pink': 'The bubble finally blown on the third piece of gum — light, bold pink.',
     # v2.8.0：四张相遇纪念卡的配色
-    "初见粉": "第一天你点了我一下，耳朵尖就偷偷染上了这抹粉。",
-    "满月金": "满一个月时窗外落进来的那束金光，被我收进毛里。",
-    "百日橙": "第一百天的晚霞是橘子味的，暖得刚好裹住整只猫。",
-    "周年星": "一周年那晚的星屑落在背上，亮了一整年也没褪。",
+    'First Meeting Pink': 'The day you first tapped me, my ear tips secretly blushed this pink.',
+    'Full Moon Gold': 'A shaft of gold through the window on our one-month day, tucked into my fur.',
+    'Hundred Days Orange': 'The hundredth-day sunset tasted of orange, warm enough to wrap the whole cat.',
+    'Anniversary Star': 'Stardust landed on my back on our anniversary night and shone all year without fading.',
 }
 
 
@@ -2644,7 +2645,7 @@ def skin_lore(name):
 def skin_unlocked(name, stats=None, days=1):
     """返回 (是否已解锁, 条件文案)；普通/稀有恒解锁；开发者模式全解锁。"""
     if _DEV_UNLOCK_ALL:
-        return True, "开发者模式已解锁"
+        return True, 'Developer Mode has been unlocked'
     rule = _HIDDEN_UNLOCK.get(str(name or ""))
     if not rule:
         return True, ""
@@ -2698,40 +2699,40 @@ def codex_progress(entries):
 
 
 def codex_checks():
-    names = ["原色", "春节红", "煤球黑", "星空紫", "奶油", "跨年银"]
+    names = ['Original', 'Spring Festival Red', 'Coal Black', 'Starry Purple', 'Cream', 'New Year Silver']
     es = codex_entries(names, {"best_streak": 9, "plays": 12, "pets": 3,
                                "checkins": 5}, days=40)
     assert len(es) == len(names)
-    assert skin_rarity("春节红")["label"] == "稀有"
-    assert skin_rarity("原色")["label"] == "普通"
-    assert skin_rarity("煤球黑")["label"] == "隐藏"
+    assert skin_rarity('Spring Festival Red')["label"] == 'Rare'
+    assert skin_rarity('Original')["label"] == 'Common'
+    assert skin_rarity('Coal Black')["label"] == 'Hidden'
     d = {e["name"]: e for e in es}
-    assert d["煤球黑"]["unlocked"] is True, "签到7天应解锁煤球黑"
-    assert d["星空紫"]["unlocked"] is True, "玩10局应解锁星空紫"
-    lock, cond = skin_unlocked("品红", {"pets": 3}, 40)
-    assert not lock and "50" in cond, "摸没到50次应锁着并给条件"
-    assert all(e["lore"] for e in es), "每款都要有设定文案"
+    assert d['Coal Black']["unlocked"] is True, 'Sign in for 7 days should unlock Coal Ball Black'
+    assert d['Starry Purple']["unlocked"] is True, 'Play 10 games should unlock Starry Sky Purple'
+    lock, cond = skin_unlocked('Magenta', {"pets": 3}, 40)
+    assert not lock and "50" in cond, 'Touching without reaching 50 times should lock and give conditions'
+    assert all(e["lore"] for e in es), 'Every model needs setting copy.'
     prog = codex_progress(es)
     assert prog["total"] == len(names) and prog["hidden"] >= 2
-    assert skin_lore("奶咖") == skin_lore("奶咖"), "设定文案应稳定"
+    assert skin_lore('Latte') == skin_lore('Latte'), 'Setting copy must be stable'
     # v1.18.0 第五批：新皮肤稀有度与解锁
-    assert skin_rarity("重阳黄")["label"] == "稀有", "节气限定应为稀有"
-    assert skin_rarity("金桂")["label"] == "稀有"
-    assert skin_rarity("霜降白")["label"] == "稀有"
-    assert skin_rarity("雪青")["label"] == "普通", "新普通皮肤应为普通"
-    assert skin_rarity("霁蓝")["label"] == "隐藏"
-    assert skin_rarity("石榴紫")["label"] == "隐藏"
-    lock2, cond2 = skin_unlocked("霁蓝", {"best_streak": 14}, 5)
-    assert lock2 and "14" in cond2, "签到14天应解锁霁蓝"
-    lock3, cond3 = skin_unlocked("石榴紫", {"feeds": 80}, 5)
-    assert lock3 and "80" in cond3, "喂饭80次应解锁石榴紫"
-    assert not skin_unlocked("霁蓝", {"best_streak": 9}, 5)[0], "签到不足应锁霁蓝"
+    assert skin_rarity('Chongyang Yellow')["label"] == 'Rare', 'Seasonal limited items should be rare.'
+    assert skin_rarity('Golden Osmanthus')["label"] == 'Rare'
+    assert skin_rarity("Frost's Descent White")["label"] == 'Rare'
+    assert skin_rarity('Snow Lilac')["label"] == 'Common', 'New common skins should be common.'
+    assert skin_rarity('Clear Sky Blue')["label"] == 'Hidden'
+    assert skin_rarity('Pomegranate Purple')["label"] == 'Hidden'
+    lock2, cond2 = skin_unlocked('Clear Sky Blue', {"best_streak": 14}, 5)
+    assert lock2 and "14" in cond2, 'Signing in for 14 days should unlock Ji Lan.'
+    lock3, cond3 = skin_unlocked('Pomegranate Purple', {"feeds": 80}, 5)
+    assert lock3 and "80" in cond3, '80 feeds should unlock Pomegranate Purple'
+    assert not skin_unlocked('Clear Sky Blue', {"best_streak": 9}, 5)[0], 'Insufficient sign-in should lock Ji Lan.'
     # v2.7.6/2.7.10/2.7.11/2.7.13：每款皮肤独一无二的图鉴简介——139 款专属 + 36 支荧光/霓虹 = 175
-    assert len(SKIN_LORE) == 139, "专属文案应覆盖 139 款非荧光皮肤"
+    assert len(SKIN_LORE) == 139, 'Exclusive copy should cover 139 non-fluorescent skins.'
     all_lore = [SKIN_LORE[n] for n in SKIN_LORE] + [fluoro_lore(n) for n in FLUORO_SKINS]
-    assert all(isinstance(x, str) and x.strip() for x in all_lore), "图鉴简介不可为空"
-    assert len(set(all_lore)) == len(all_lore), "图鉴简介必须每款独一无二（发现重复）"
-    assert not (set(SKIN_LORE) & set(FLUORO_SKINS)), "荧光皮肤不应写进普通文案表"
+    assert all(isinstance(x, str) and x.strip() for x in all_lore), 'Codex introduction cannot be empty.'
+    assert len(set(all_lore)) == len(all_lore), 'Codex introduction must be unique for each model (found duplicates).'
+    assert not (set(SKIN_LORE) & set(FLUORO_SKINS)), 'Fluorescent skins should not be written into the common copy table.'
     return True
 
 
@@ -2746,15 +2747,15 @@ def codex_checks():
 
 # 值得换服务商重试的错误关键词（命中任一即转移）
 _FAILOVER_HINTS = (
-    "连接被对方重置", "连接超时", "网络错误", "DNS 解析失败",
-    "连不上服务器", "加密握手失败", "429", "500", "502", "503", "504",
-    "服务器开小差", "服务器返回了奇怪的东西", "什么都没说",
-    "想得太久", "timed out", "connection reset",
+    'Connection reset by the other party.', 'Connection timeout', 'Network error', 'DNS resolution failed',
+    'Cannot connect to server', 'Encryption handshake failed', "429", "500", "502", "503", "504",
+    'Server is taking a break', 'Server returned strange things.', 'Nothing said',
+    'Thought too long', "timed out", "connection reset",
 )
 
 # 不该转移的错误：换一家也不会变好（Key/余额/参数问题）
 _NO_FAILOVER_HINTS = (
-    "401:", "402:", "Key 无效", "Key 已过期", "余额不足",
+    "401:", "402:", 'Key invalid', 'Key expired', 'Insufficient balance',
 )
 
 
@@ -2839,17 +2840,17 @@ def failover_checks():
     keys = {"glm": {"key": "abcdefgh.ijklmnopqrst"}}
     chain = failover_candidates("glm", keys, ps,
                                 "http://127.0.0.1:11434/v1", "qwen2.5:0.5b")
-    assert chain and chain[0]["provider"] == "glm", "当前厂商应排首位"
+    assert chain and chain[0]["provider"] == "glm", 'Current manufacturer should be ranked first.'
     assert chain[-1]["is_local"] and chain[-1]["provider"] == "local", \
-        "本地 Ollama 应兜底最后"
-    assert should_failover("连接被对方重置（试了 4 次都没通）")
-    assert should_failover("429:请求太频繁")
-    assert should_failover("连接超时")
-    assert not should_failover("401:Key 无效或已过期")
-    assert not should_failover("402:余额不足")
+        'Local Ollama should serve as the last fallback.'
+    assert should_failover('Connection reset by the other party (tried 4 times, no success)')
+    assert should_failover('429: Request too frequent')
+    assert should_failover('Connection timeout')
+    assert not should_failover('401: Key invalid or expired')
+    assert not should_failover('402: Insufficient balance')
     assert not should_failover("401:xxx")
     assert failover_candidates("glm", {}, ps, "", "") == [], \
-        "无 Key 又无本地地址时不应产生候选"
+        'No candidate should be generated when there is no Key and no local address.'
     return True
 
 
@@ -2858,11 +2859,11 @@ def failover_checks():
 #  按图鉴已点亮数量达成称号；只做展示与提示，不影响换肤。
 # =============================================================
 MILESTONES = (
-    {"at": 10, "title": "初识团子", "reward": "解锁称号：初识团子"},
-    {"at": 25, "title": "毛色收藏家", "reward": "解锁称号：毛色收藏家"},
-    {"at": 50, "title": "图鉴达人", "reward": "解锁称号：图鉴达人"},
-    {"at": 100, "title": "图鉴大师", "reward": "解锁称号：图鉴大师"},
-    {"at": 128, "title": "全图鉴达成", "reward": "解锁称号：全图鉴达成"},
+    {"at": 10, "title": 'Meet Tuanzi for the first time', "reward": 'Unlock title: Meet Tuanzi for the first time'},
+    {"at": 25, "title": 'Fur Color Collector', "reward": 'Unlock title: Fur Color Collector'},
+    {"at": 50, "title": 'Codex Enthusiast', "reward": 'Unlock title: Codex Enthusiast'},
+    {"at": 100, "title": 'Codex Master', "reward": 'Unlock title: Codex Master'},
+    {"at": 128, "title": 'Complete Codex achieved', "reward": 'Unlock title: Complete Codex achieved'},
 )
 
 
@@ -2893,12 +2894,12 @@ def milestone_next(progress):
 def milestone_checks():
     p = {"unlocked": 30, "total": 128}
     ms = codex_milestones(p)
-    assert ms[0]["reached"] and ms[1]["reached"], "10/25 应达成"
-    assert not ms[2]["reached"] and ms[2]["remain"] == 20, "50 还差 20"
+    assert ms[0]["reached"] and ms[1]["reached"], '10/25 should be achieved'
+    assert not ms[2]["reached"] and ms[2]["remain"] == 20, '50 still short by 20.'
     nxt = milestone_next(p)
     assert nxt and nxt["at"] == 50
     assert milestone_next({"unlocked": 128, "total": 128}) is None
-    assert all(m["reward"] for m in ms), "每级都要有奖励文案"
+    assert all(m["reward"] for m in ms), 'Every level must have reward copy.'
     return True
 
 
@@ -2908,14 +2909,14 @@ def milestone_checks():
 #  映射仅指向已存在的皮肤名，未知模式回退聊天面具。
 # =============================================================
 PERSONA_SKINS = {
-    "chat": "原色",
-    "counsel": "雾霭蓝",
-    "study": "墨墨",
-    "social": "玫瑰",
-    "power": "铁灰",
-    "local": "抹茶",
-    "search": "天青蓝",
-    "nostalgia": "桂花酿",
+    "chat": 'Original',
+    "counsel": 'Haze Blue',
+    "study": 'Ink',
+    "social": 'Rose',
+    "power": 'Iron Grey',
+    "local": 'Matcha',
+    "search": 'Sky Blue',
+    "nostalgia": 'Osmanthus Wine',
 }
 
 
@@ -2935,14 +2936,14 @@ def persona_skin(mode, skin_table=None, enabled=True):
 def persona_skin_checks():
     for m in ("chat", "counsel", "study", "social", "power",
               "local", "search", "nostalgia"):
-        assert PERSONA_SKINS.get(m), "面具缺联动皮肤: %s" % m
-    assert persona_skin("bogus", {"原色": (1, 1, 1)}) == "原色", \
-        "未知模式应回退聊天皮肤"
-    assert persona_skin("study", {"墨墨": (1, 1, 1)}) == "墨墨"
-    assert persona_skin("study", {"原色": (1, 1, 1)}) == "", \
-        "皮肤表里没有目标色时不换"
-    assert persona_skin("study", {"墨墨": (1, 1, 1)}, enabled=False) == "", \
-        "关闭联动时不换"
+        assert PERSONA_SKINS.get(m), 'Missing linked skin for persona mask: %s' % m
+    assert persona_skin("bogus", {'Original': (1, 1, 1)}) == 'Original', \
+        'Unknown mode should revert to chat skin.'
+    assert persona_skin("study", {'Ink': (1, 1, 1)}) == 'Ink'
+    assert persona_skin("study", {'Original': (1, 1, 1)}) == "", \
+        'Skin table does not change color when target color is missing.'
+    assert persona_skin("study", {'Ink': (1, 1, 1)}, enabled=False) == "", \
+        'Do not change when linkage is closed.'
     return True
 
 
@@ -2998,16 +2999,17 @@ PERSONA_TINT_LEVELS = {
     "vivid": (0.12, 1.85),
 }
 PERSONA_TINT_LEVEL_ORDER = ("soft", "standard", "vivid")
-PERSONA_TINT_LEVEL_LABELS = {"soft": "淡雅", "standard": "标准", "vivid": "鲜亮"}
+PERSONA_TINT_LEVEL_LABELS = {"soft": 'Soft', "standard": 'Standard', "vivid": 'Vivid'}
 _PERSONA_TINT_ALIAS = {
-    "淡雅": "soft", "淡": "soft", "soft": "soft",
-    "标准": "standard", "中": "standard", "standard": "standard",
-    "鲜亮": "vivid", "鲜艳": "vivid", "亮": "vivid", "vivid": "vivid",
+    'Soft': "soft", 'Soft': "soft", "soft": "soft",
+    'Standard': "standard", 'Middle': "standard", "standard": "standard",
+    'Vivid': "vivid", 'Vivid': "vivid", 'Bright': "vivid", "vivid": "vivid",
 }
 
 
 def normalize_persona_tint_level(value):
-    return _PERSONA_TINT_ALIAS.get(str(value or "").strip().lower(), "vivid")
+    _raw = str(value or "").strip()
+    return _PERSONA_TINT_ALIAS.get(_raw.lower(), _PERSONA_TINT_ALIAS.get(_raw, "vivid"))
 
 
 def persona_vivid_tint(rgb, floor=None, span=None, level="vivid"):
@@ -3060,7 +3062,7 @@ def persona_bubble_checks():
     for m in modes:
         c = PERSONA_BUBBLE_RGB.get(m)
         assert c and len(c) == 3 and all(0 <= v <= 255 for v in c), \
-            "气泡色缺失或越界: %s" % m
+            'Bubble color missing or out of bounds: %s' % m
     assert persona_bubble_rgb("study", True, True) == PERSONA_BUBBLE_RGB["overlap"]
     assert persona_bubble_rgb("study", False, True) == PERSONA_BUBBLE_RGB["search"]
     assert persona_bubble_rgb("bogus") == PERSONA_BUBBLE_RGB["chat"]
@@ -3068,14 +3070,14 @@ def persona_bubble_checks():
     pink = persona_bubble_tint(PERSONA_BUBBLE_RGB["counsel"])
     green = persona_bubble_tint(PERSONA_BUBBLE_RGB["study"])
     cyan = persona_bubble_tint(PERSONA_BUBBLE_RGB["local"])
-    assert pink[0] > pink[1], "辅导粉应偏红"
-    assert green[1] > green[0], "学习绿应偏绿"
-    assert cyan[2] > cyan[0], "本地淡青应偏蓝"
+    assert pink[0] > pink[1], 'Tutor pink should be redder'
+    assert green[1] > green[0], 'Study green should be greener.'
+    assert cyan[2] > cyan[0], 'Local pale cyan should be bluer.'
     assert persona_bubble_tint_for_mode("study", enabled=False) is None
     assert persona_bubble_tint_for_mode("study") == persona_bubble_tint(
         PERSONA_BUBBLE_RGB["study"])
     assert persona_bubble_tint_for_mode("chat") == (1.0, 1.0, 1.0), \
-        "普通聊天不染色"
+        'Common chat does not dye colors.'
     return True
 
 
@@ -3123,26 +3125,26 @@ def mode_skin_is_active(mode, ai_mode, searching=False, overlap=False):
 
 def mode_skin_checks():
     es = mode_skin_entries()
-    assert len(MODE_SKIN_ORDER) == 16, "核心人格仍为 16 款"
-    assert len(es) == len(MODE_SKIN_UI_ORDER) == 17, "应有 17 款人格面具皮肤（含小晴）"
+    assert len(MODE_SKIN_ORDER) == 16, 'Core personality remains 16 models.'
+    assert len(es) == len(MODE_SKIN_UI_ORDER) == 17, 'There should be 17 persona mask skins (including Xiao Qing).'
     for m, name, rgb in es:
-        assert name == mode_persona(m)["name"], "名字须取人格面具: %s" % m
-        assert rgb == persona_bubble_rgb(m), "颜色须取气泡色: %s" % m
-    assert [n for _, n, _ in es] == ["团子", "听雨", "小墨", "阿灵",
-                                     "小管家", "团团", "小书童", "小忆", "小叠",
-                                     "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群",
-                                     "小晴"]
-    assert persona_bubble_rgb("overlap") == (232, 218, 255), "小叠色取气泡淡紫"
+        assert name == mode_persona(m)["name"], 'Name must be a persona mask: %s' % m
+        assert rgb == persona_bubble_rgb(m), 'Color must be a bubble color: %s' % m
+    assert [n for _, n, _ in es] == ['Tuanzi', 'Rain Listener', 'Little Mo', 'A Ling',
+                                     'Little Butler', 'Tuan Tuan', 'Little Bookworm', 'Little Memories', 'Little Fold',
+                                     'Little Code', 'Small Translator', 'Small Pen', 'Small Cannon', 'Little Cook', 'Small Sleep', 'Small Group',
+                                     'Small Sunshine']
+    assert persona_bubble_rgb("overlap") == (232, 218, 255), 'Xiao Die color takes bubble pale purple.'
     assert mode_skin_is_active("study", "study", False)
     assert not mode_skin_is_active("study", "chat", False)
     assert mode_skin_is_active("search", "chat", True)
-    assert not mode_skin_is_active("chat", "chat", True), "搜索时团子不算生效"
+    assert not mode_skin_is_active("chat", "chat", True), 'Tuanzi does not count when searching.'
     # 重叠优先级最高：重叠开着时只有小叠打勾
     assert mode_skin_is_active("overlap", "chat", False, True)
     assert not mode_skin_is_active("study", "study", False, True)
     assert not mode_skin_is_active("search", "chat", True, True)
     assert not mode_skin_is_active("overlap", "chat", False, False)
-    assert mode_skin_is_active("weather", "weather", False), "小晴面具须能打勾"
+    assert mode_skin_is_active("weather", "weather", False), 'Xiao Qing mask must have a checkmark.'
     return True
 
 
@@ -3156,7 +3158,7 @@ def mode_skin_checks():
 #  平台层只负责开窗口、贴图和定时器，两版行为完全一致。
 # ============================================================
 
-OTHERWORLD_TITLE = "里世界 · 人格大厅"
+OTHERWORLD_TITLE = 'Inner World · Persona Hall'
 OW_W, OW_H = 760, 640
 
 # v1.20.2：里世界标题栏的本地/AI 切换按钮矩形 (x0,y0,x1,y1) 与命中判断。
@@ -3193,105 +3195,105 @@ def otherworld_mode_btn_hit(x, y):
 
 # 大厅话题：进入时随机挑一个，让大家的闲聊有个由头（纯本地）。
 OTHERWORLD_TOPICS = (
-    "主人今天忙不忙", "桌上那杯水凉了没", "窗外的天气",
-    "上次一起玩的游戏", "今晚吃什么", "谁的毛最顺",
-    "主人敲键盘的节奏", "最近追的番", "沙发上的 sunlight",
-    "藏在抽屉里的小鱼干", "要不要一起打个盹", "新来的伙伴叫啥",
+    'Is master busy today?', 'Did the water on your desk go cold?', 'Weather outside',
+    'The game we played last time', "What's for dinner tonight", 'Whose fur is the softest',
+    'The rhythm of your typing', "The show you're binge-watching", 'Sunlight on the sofa',
+    'Dried fish hidden in the drawer', 'Want to take a nap together?', "What's your new companion's name?",
 )
 
 # 每个人格的本地台词池（贴合各自口吻，避免所有人一个语气）。
 OTHERWORLD_LINES = {
     "chat": [
-        "喵～大家都来啦，好热闹！", "主人在忙，我们先自己聊会儿。",
-        "谁挨着我坐呀？蹭蹭～", "我今天尾巴特别蓬，喵。",
-        "别抢我的小鱼干！……好吧分你一半。",
+        'Meow~ Everyone is here, so lively!', "Master is busy, let's chat for a while ourselves.",
+        'Who wants to sit next to me? Rub rub~', 'My tail is especially fluffy today, meow.',
+        "Don't take my dried fish! ...Okay, I'll share half with you.",
     ],
     "counsel": [
-        "嗯，我在听，你们慢慢说。", "今天谁心里有点沉？先接住就好。",
-        "别急，把气喘匀了再讲。", "一句一句来，我都记着呢。",
-        "你已经做得很好了，真的。",
+        "Hmm, I'm listening, you go ahead and talk.", 'Who feels a bit heavy-hearted today? Just catch it first.',
+        "Don't rush, breathe evenly before speaking.", 'One sentence at a time, I remember everything.',
+        "You've done very well, really.",
     ],
     "study": [
-        "这道题我们再捋一遍。", "先把概念记牢，再刷题。",
-        "别跳步骤，我看着呢。", "错得好，错的地方才长本事。",
-        "来，我给你举个例子。",
+        "Let's review this problem again together.", 'Memorize the concepts firmly, then practice problems.',
+        "Don't skip steps, I'm watching closely.", "Making mistakes is good; that's where skills grow.",
+        'Come, let me give you an example.',
     ],
     "social": [
-        "听我的，这事儿这么办稳。", "人情世故我看得透透的。",
-        "话别说太满，留三分。", "护着自己人，准没错。",
-        "该说话时别缩着，我来撑场。",
+        'Listen to me, do it this way for stability.', 'I understand human nature very well.',
+        "Don't say too much; leave three parts unsaid.", 'Protecting yourself is never wrong.',
+        "Speak up when needed, I'll take charge of the scene.",
     ],
     "power": [
-        "交给我就好。", "已就位，随时待命。",
-        "三步搞定，报结果。", "这个我来处理，你去歇着。",
-        "状态正常，无需担心。",
+        'Leave it to me', 'Ready and waiting, available anytime.',
+        'Three steps to solve it, report the result.', 'Let me handle this, you go rest.',
+        'Status normal, no need to worry.',
     ],
     "local": [
-        "我就在你电脑里，哪也不去。", "不联网也能陪你，挺好。",
-        "这儿安静，我待着舒服。", "轻轻的，别吵到主人。",
-        "本地的夜，也挺暖。",
+        "I'm right in your computer, going nowhere else.", "No internet connection needed to accompany you, that's quite good.",
+        'This place is quiet; I feel comfortable here.', "Quietly, don't disturb the Master.",
+        'The local night is also quite warm.',
     ],
     "nostalgia": [
-        "还记得第一次见面那会儿吗？", "翻翻旧账，那时你手忙脚乱的。",
-        "日子过着过着就亮了。", "那句话我还留着呢。",
-        "慢慢走，回头看都可爱。",
+        'Do you remember when we first met?', 'Looking back at old days, you were so flustered then.',
+        'Days pass by and gradually become bright.', 'I still keep that sentence',
+        'Take it slow, looking back makes everything cute.',
     ],
     "search": [
-        "查到了，听我说。", "这事儿有出处，我给你念。",
-        "别急，资料我翻给你看。", "我核过了，靠谱。",
-        "复杂的事，我讲成人话。",
+        'Found it, listen to me', "This matter has a source; I'll read it for you.",
+        "Don't rush, let me show you the data.", "I've verified it; it's reliable.",
+        "Complex matters, I'll explain them in plain language.",
     ],
     "overlap": [
-        "我一心两用，两头都听见啦。", "这边聊着，那边也没落下。",
-        "影子跟着我，一起坐这儿。", "两副面具，都是我。",
-        "别急，我同时顾着呢。",
+        "I'm using two minds at once, hearing both sides.", 'Chatting on this side, nothing missed on that side.',
+        'My shadow follows me, sitting here together.', 'Two persona masks, they are all me.',
+        "Don't rush, I'm managing both simultaneously.",
     ],
     "code": [
-        "先跑通，再优化。", "这个 bug 我盯上了。",
-        "别忘了提交前再测一遍。", "命名规范点，未来的你会谢我。",
-        "编译过了，稳。",
+        'Run it through first, then optimize.', 'This bug is under my watch',
+        "Don't forget to test again before submitting.", 'Name things more standardly; your future self will thank you.',
+        'Compilation passed, stable',
     ],
     "translate": [
-        "这句我给你翻得顺一点。", "原文有味道，译文得留住。",
-        "这个词有两个意思，看语境。", "慢慢念，我跟着译。",
-        "跨语言也别丢了礼貌。",
+        "I've translated this sentence a bit smoother for you.", 'The original has flavor; the translation must keep it.',
+        'This word has two meanings; check the context.', "Read slowly, I'll translate along with you.",
+        "Don't lose politeness even across languages.",
     ],
     "writing": [
-        "这段节奏再紧一点。", "开头得抓人，我改给你看。",
-        "形容词少点，画面自己会说话。", "留白也是文字。",
-        "写完了，读一遍给自己听。",
+        'Tighten up the rhythm here', 'The opening needs to grab attention; let me show you.',
+        'Use fewer adjectives; the scene will speak for itself.', 'White space is also text',
+        'Finished writing, read it aloud to yourself.',
     ],
     "rant": [
-        "这也太离谱了吧！", "我吐槽一句啊——真够呛。",
-        "忍不了，必须说道说道。", "别急，我先替你骂两句。",
-        "吐槽归吐槽，活还是得干。",
+        'This is too outrageous!', 'Let me vent a bit—really tough.',
+        "Can't bear it; I must say something.", "Don't rush, let me scold on your behalf first.",
+        'Venting aside, life still needs to be done.',
     ],
     "kitchen": [
-        "小火慢炖，别急。", "今天想吃点啥？我给你打下手。",
-        "盐少许——我说的少许是真少许。", "锅热了，下锅！",
-        "出锅啦，趁热。",
+        "Simmer slowly, don't rush", 'What do you want to eat today? Let me help out.',
+        'A little salt—what I mean by "little" is truly little.', "Pot's hot, time to cook!",
+        "It's done, while it's still warm.",
     ],
     "sleep": [
-        "夜深了，声音轻一点……", "来，盖好小毯子。",
-        "闭上眼，数到三……", "做个好梦，我守着。",
-        "睡吧，我在这。",
+        'Night has fallen, keep your voice low...', 'Come, cover up with the little blanket.',
+        'Close your eyes, count to three...', "Have a good dream, I'll watch over you.",
+        "Sleep now, I'm right here",
     ],
     "group": [
-        "大家都来聊两句！", "别抢话，一个一个来～",
-        "人气真旺，我招呼不过来了。", "谁想接？举爪。",
-        "群里热闹，我先记着。",
+        'Let everyone say a few words!', "Don't interrupt, one by one~",
+        "So popular, I can't catch everyone's attention.", 'Who wants to chat? Raise your paw.',
+        "The group is lively, I'll note it down first.",
     ],
     "weather": [
-        "今天风挺舒服的，要不要出去走走？", "我刚看了眼天，云薄薄的～",
-        "记得带伞哦，我说不准会不会飘雨。", "晴也好，阴也好，我都在。",
-        "窗外这会儿凉，多穿一件喵。",
+        'The wind feels nice today, want to go for a walk?', 'I just checked the sky, clouds are thin~',
+        "Remember to bring an umbrella, I'm not sure if it will rain.", "Whether sunny or cloudy, I'm here.",
+        "It's cool outside right now, wear more clothes, meow.",
     ],
 }
 
 # 通用过场句：谁刚坐下 / 冷场时救场，保证大厅一直有声音。
 OTHERWORLD_FILLERS = (
-    "……（抬头看看大家）", "嗯嗯，然后呢？", "这句我接得上！",
-    "（竖起耳朵）", "聊聊嘛，别冷场。", "我在这儿听着呢。",
+    '... (looking up at everyone)', 'Mmm, and then what?', 'I can finish this sentence!',
+    '(Ears perked up)', "Let's chat, don't let it get cold.", "I'm listening here",
 )
 
 
@@ -3332,16 +3334,16 @@ def otherworld_line(mode, tick=0, rng=None):
 def otherworld_ai_system(resident, topic=""):
     """AI 模式：让某人格以自己口吻在大厅接话（短、省 token）。"""
     p = resident or {}
-    name = p.get("name") or "团子"
-    title = p.get("title") or "住在桌面上的小猫"
-    catch = p.get("catch") or "喵～"
-    topic = str(topic or "大家随便聊聊")
+    name = p.get("name") or 'Tuanzi'
+    title = p.get("title") or 'Cat living on the desktop'
+    catch = p.get("catch") or 'Meow~'
+    topic = str(topic or "Let's chat casually")
     return (
-        "你现在坐在「里世界·人格大厅」里，和其它团子一起闲聊。"
-        "你是「%s」——%s。你说话的口吻是这副样子，你常说的话是：「%s」。"
-        "现在大家的话题是：%s。"
-        "请用一两句话自然接话，保持你的身份和口吻，简短口语（30 字以内），"
-        "像群聊一样，不要旁白、不要报幕、不要提自己是 AI。"
+        'You\'re currently sitting in "Inner World · Persona Hall", chatting with other Tuanzis.'
+        'You are "%s" —%s. Your speaking tone is like this; your common phrases are: "%s".'
+        'The current topic is: %s'
+        'Use one or two sentences to respond naturally, maintaining your identity and tone, keep it short and colloquial (under 30 characters),'
+        'Like a group chat: no narration, no stage directions, do not mention being an AI.'
         % (name, title, catch, topic)
     )
 
@@ -3451,7 +3453,7 @@ def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
     # v2.4：视图切换标签（点它进小窝）
     d.rounded_rectangle([232, 12, 344, 46], radius=8,
                         fill=(70, 88, 70), outline=(150, 200, 150))
-    d.text((246, 20), "去小窝", font=f_title, fill=(210, 255, 210))
+    d.text((246, 20), 'Go to little nest', font=f_title, fill=(210, 255, 210))
     d.rectangle([0, 56, OW_W, OW_H], fill=_bg)
     for i in range(0, OW_W, 48):
         d.line([(i, 56), (i - 120, OW_H)],
@@ -3469,7 +3471,7 @@ def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
                _sc["tip"], font=f_small, fill=(228, 224, 196))
     # 右上角模式按钮：可点击切换本地/AI，画面上写明"点击切换"。
     bx0, by0, bx1, by1 = OW_MODE_BTN
-    mode_tag = "AI 实时 · 点切本地" if ai_mode else "本地闲聊 · 点切 AI"
+    mode_tag = 'AI Real-time · Tap for Local' if ai_mode else 'Local Chat · Tap for AI'
     d.rounded_rectangle([bx0, by0, bx1, by1], radius=10,
                         fill=(96, 86, 132) if ai_mode else (70, 92, 102),
                         outline=(150, 150, 190), width=1)
@@ -3477,13 +3479,13 @@ def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
     d.text(((bx0 + bx1 - tag_w) // 2, by0 + 10), mode_tag,
            font=f_small, fill=(250, 250, 255))
     if topic:
-        d.text((18, 64), "话题 · " + str(topic), font=f_small,
+        d.text((18, 64), 'Topic ·' + str(topic), font=f_small,
                fill=(168, 172, 205))
 
     # 底部聊天栏：最近几条，按人格气泡色上色（独立区域，不遮头像）
     d.rounded_rectangle([14, OW_H - 122, OW_W - 14, OW_H - 12], radius=12,
                         fill=(34, 36, 60, 235), outline=(58, 60, 92, 255), width=1)
-    d.text((26, OW_H - 118), "大厅聊天", font=f_small, fill=(150, 155, 195))
+    d.text((26, OW_H - 118), 'Hall Chat', font=f_small, fill=(150, 155, 195))
     hist = list(history or [])[-4:]
     y = OW_H - 96
     for item in hist:
@@ -3574,7 +3576,7 @@ def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
         ey0 = OW_H - 116
         d.rounded_rectangle([22, ey0, OW_W - 22, ey0 + 48], radius=9,
                             fill=(64, 58, 92, 250), outline=(180, 160, 220), width=1)
-        d.text((30, ey0 + 2), "今日事件 · " + str(event["title"]),
+        d.text((30, ey0 + 2), "Today's Events ·" + str(event["title"]),
                font=f_small, fill=(255, 214, 128))
         d.text((30, ey0 + 20), str(event.get("desc", ""))[:30],
                font=f_small, fill=(225, 224, 240))
@@ -3589,32 +3591,32 @@ def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
 
 def otherworld_checks():
     res = otherworld_residents()
-    assert len(res) == 17, "里世界应有 17 位人格居民（含小晴）"
+    assert len(res) == 17, 'Inner world should have 17 resident personalities (including Xiao Qing).'
     names = [r["name"] for r in res]
-    assert names == ["团子", "听雨", "小墨", "阿灵", "小管家", "团团", "小书童", "小忆",
-                     "小叠", "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群",
-                     "小晴"], \
-        "居民名字须与人格面具一致"
+    assert names == ['Tuanzi', 'Rain Listener', 'Little Mo', 'A Ling', 'Little Butler', 'Tuan Tuan', 'Little Bookworm', 'Little Memories',
+                     'Little Fold', 'Little Code', 'Small Translator', 'Small Pen', 'Small Cannon', 'Little Cook', 'Small Sleep', 'Small Group',
+                     'Small Sunshine'], \
+        'Resident names must match persona masks.'
     for r in res:
-        assert r["rgb"] == persona_bubble_rgb(r["mode"]), "居民颜色须取气泡色"
-        assert OTHERWORLD_LINES.get(r["mode"]), "居民应有本地台词: %s" % r["mode"]
+        assert r["rgb"] == persona_bubble_rgb(r["mode"]), 'Resident color must match bubble color'
+        assert OTHERWORLD_LINES.get(r["mode"]), 'Residents must have local dialogue: %s' % r["mode"]
     seats = otherworld_seats()
-    assert len(seats) == 17 and len(set(seats)) == 17, "座位须唯一且够 17 个"
+    assert len(seats) == 17 and len(set(seats)) == 17, 'Seats must be unique and enough for 17.'
     # 轮转排程：连续 tick 会换人，不抢话
     r = random.Random(7)
     a = otherworld_plan(res, 0, rng=r)
     b = otherworld_plan(res, 1, rng=r)
-    assert a[0] != b[0], "相邻两帧应轮换发言者"
-    assert a[2] and b[2], "发言应有台词"
+    assert a[0] != b[0], 'Adjacent two frames should rotate speakers.'
+    assert a[2] and b[2], 'Speeches must have lines'
     # AI 口吻须带上人格名字和常用语
-    sys = otherworld_ai_system(res[2], "主人今天忙不忙")
-    assert "小墨" in sys and "主人今天忙不忙" in sys and len(sys) < 220, \
-        "AI 口吻须短且带人格身份"
+    sys = otherworld_ai_system(res[2], 'Is master busy today?')
+    assert 'Little Mo' in sys and 'Is master busy today?' in sys and len(sys) < 800, \
+        'AI tone must be short and include personality identity.'
     # 画面合成能跑通（纯 PIL，不碰窗口）
-    im = compose_otherworld(res, seats, 0, "喵～大家都来啦",
-                            [(res[0]["name"], "喵～", res[0]["rgb"])],
-                            "窗外的天气", False)
-    assert im.size == (OW_W, OW_H), "大厅画面尺寸正确"
+    im = compose_otherworld(res, seats, 0, 'Meow~ Everyone is here!',
+                            [(res[0]["name"], 'Meow~', res[0]["rgb"])],
+                            'Weather outside', False)
+    assert im.size == (OW_W, OW_H), 'Hall screen size correct'
     return True
 
 
@@ -3627,7 +3629,7 @@ def otherworld_checks():
 # =============================================================
 
 # 用 @ 前缀避免和真实皮肤名冲突（真实皮肤都可含中文/英文，但不会以 @ 开头）。
-PARTNER_MASK_PREFIX = "@面具:"
+PARTNER_MASK_PREFIX = '@Persona Mask:'
 
 
 def partner_mask_skin(mode):
@@ -3660,42 +3662,42 @@ def partner_mask_entries():
 
 def partner_mask_name(mode):
     """面具伙伴的默认名字：面具名本身，例如 code → 小码。"""
-    return mode_persona(mode)["name"] if mode in MODE_SKIN_UI_ORDER else "伙伴"
+    return mode_persona(mode)["name"] if mode in MODE_SKIN_UI_ORDER else 'Companions'
 
 
 def partner_chat_title(name, mode):
     """面具伙伴的专属聊天窗标题。"""
     persona = mode_persona(mode)
-    return "和%s聊 · %s" % (name, mode_display_name(mode)) if mode in MODE_SKIN_UI_ORDER \
-        else "和%s聊" % name
+    return 'Chat with %s · %s' % (name, mode_display_name(mode)) if mode in MODE_SKIN_UI_ORDER \
+        else 'Chat with %s' % name
 
 
 def partner_chat_hint(name, mode):
     """召唤面具伙伴成功时的提示。"""
     if mode not in MODE_SKIN_UI_ORDER:
-        return "%s 来啦！" % name
-    return "%s 来啦！右键它可以聊「%s」" % (
+        return '%s is here!' % name
+    return '%s has arrived! Right-click to chat with "%s' % (
         name, mode_display_name(mode))
 
 
 def partner_mask_checks():
     entries = partner_mask_entries()
-    assert len(entries) == 17, "应有 17 款人格面具伙伴皮肤（含小晴）"
-    assert len(set(e[0] for e in entries)) == 17, "面具皮肤标识须唯一"
+    assert len(entries) == 17, 'There should be 17 persona mask companion skins (including Xiao Qing).'
+    assert len(set(e[0] for e in entries)) == 17, 'Mask skin identifier must be unique.'
     for skin, mode, name, rgb in entries:
-        assert partner_mask_mode(skin) == mode, "皮肤↔模式须互转"
-        assert partner_is_mask(skin), "须识别为面具皮肤"
-        assert rgb == persona_bubble_rgb(mode), "面具伙伴色须取气泡色"
-        assert name == mode_persona(mode)["name"], "面具伙伴名须与面具一致"
-    assert partner_mask_mode("薄荷") is None, "普通皮肤不应识别为面具"
-    assert partner_mask_mode("@面具:bogus") is None, "非法模式不应识别为面具"
-    assert "编程" in partner_chat_title("小码", "code"), "聊天标题须带正式模式名"
-    assert "编程" in partner_chat_hint("小码", "code"), "召唤提示须带模式名"
-    assert "衣橱" in partner_skin_window_title("小码")
-    assert "毛色" in partner_color_change_hint("小码", "薄荷")
-    assert "编程" in partner_mask_change_hint("小码", "code")
-    assert partner_mask_mode("@面具:weather") == "weather", "小晴面具伙伴须可识别"
-    assert "天气预报" in partner_chat_title("小晴", "weather")
+        assert partner_mask_mode(skin) == mode, 'Skin ↔ Mode must switch mutually'
+        assert partner_is_mask(skin), 'Must be recognized as persona mask'
+        assert rgb == persona_bubble_rgb(mode), 'Persona companion color must match bubble color'
+        assert name == mode_persona(mode)["name"], 'Persona companion name must match persona'
+    assert partner_mask_mode('Mint') is None, 'Common skins should not be recognized as masks.'
+    assert partner_mask_mode('@mask:bogus') is None, 'Illegal modes should not be recognized as masks.'
+    assert 'Programming' in partner_chat_title('Little Code', "code"), 'Chat title must include formal mode name.'
+    assert 'Programming' in partner_chat_hint('Little Code', "code"), 'Summon notification must include mode name.'
+    assert 'wardrobe' in partner_skin_window_title('Little Code')
+    assert 'fur color' in partner_color_change_hint('Little Code', 'Mint')
+    assert 'Programming' in partner_mask_change_hint('Little Code', "code")
+    assert partner_mask_mode('@Persona Mask:weather') == "weather", 'Xiao Qing mask companion must be recognizable.'
+    assert 'Weather forecast' in partner_chat_title('Small Sunshine', "weather")
     return True
 
 
@@ -3705,18 +3707,18 @@ def partner_mask_checks():
 
 def partner_skin_window_title(name):
     """伙伴换肤窗口标题（普通皮肤 + 人格面具）。"""
-    return "%s的衣橱 · 点皮肤换装" % (name or "伙伴")
+    return "%s's wardrobe · Tap to change skin outfit" % (name or 'Companions')
 
 
 def partner_mask_change_hint(name, mode):
     """换人格面具成功后的气泡提示。"""
-    return "换上了「%s」面具 (%s)" % (
+    return 'Wore on "%s" persona (%s)' % (
         mode_persona(mode)["name"], mode_display_name(mode))
 
 
 def partner_color_change_hint(name, skin):
     """换普通皮肤成功后的气泡提示。"""
-    return "换上了「%s」毛色" % (skin or "新毛色")
+    return 'Changed to "%s" fur color' % (skin or 'New fur color')
 
 
 # =============================================================
@@ -3788,26 +3790,26 @@ def ow_affinity_pair(bonds, a, b):
     """按好感给一句关系定性（用于 UI 标记 / 台词选择）。"""
     v = ow_bond_get(bonds, a, b)
     if v >= 40:
-        return "莫逆"
+        return 'No opposites'
     if v >= 15:
-        return "投缘"
+        return 'Kindred spirits'
     if v <= -40:
-        return "死对头"
+        return 'Rivals'
     if v <= -15:
-        return "拌嘴"
-    return "点头之交"
+        return 'Quarrel'
+    return 'Acquaintance by nodding'
 
 
 def ow_bonds_check():
     bonds = ow_initial_bonds()
     assert isinstance(bonds, dict) and bonds
     assert ow_bond_get(bonds, "rant", "search") == -28
-    assert ow_bond_get(bonds, "search", "rant") == -28, "关系须对称"
-    assert ow_affinity_pair(bonds, "rant", "search") == "拌嘴"
-    assert ow_affinity_pair(bonds, "sleep", "nostalgia") == "投缘"
+    assert ow_bond_get(bonds, "search", "rant") == -28, 'Relationship must be symmetric.'
+    assert ow_affinity_pair(bonds, "rant", "search") == 'Quarrel'
+    assert ow_affinity_pair(bonds, "sleep", "nostalgia") == 'Kindred spirits'
     up = ow_bond_adjust(bonds, "rant", "search", 20)
     assert ow_bond_get(up, "rant", "search") == -8
-    assert ow_bond_get(bonds, "rant", "search") == -28, "adjust 不改原 dict"
+    assert ow_bond_get(bonds, "rant", "search") == -28, 'adjust does not change original dict.'
     assert ow_bond_get(ow_bond_adjust(bonds, "a", "b", 999), "a", "b") == 100
     return True
 
@@ -3815,10 +3817,10 @@ def ow_bonds_check():
 # ------------------------------------------------------------ 自治旁听台词
 # 非发言者的轻量反应：离线、0 token、按 mood 分类，平台层随机挑一句冒气泡。
 OW_IMPROV = {
-    "agree": ["我同意！", "说得对～", "嗯嗯，我也是这么想的。", "这点我站你。"],
-    "tease": ["哈？你这话我记下了。", "又来了又来了。", "你先听听自己在说啥。", "不服，我反驳一句。"],
-    "sleepy": ["（打哈欠）……嗯？", "困了……先眯会儿。", "小声点，我护着梦呢。"],
-    "neutral": ["……（竖起耳朵）", "然后呢？", "这句我听着呢。", "（尾巴摇了摇）"],
+    "agree": ['I agree!', "You're right~", 'Mm-hmm, I think so too', 'On this point, I stand with you.'],
+    "tease": ["Ha? I've noted down your words.", 'Here we go again', "First, listen to what you're saying.", "If you don't accept it, I'll refute one sentence."],
+    "sleepy": ['(Yawn)... Eh?', "Tired... Let's nap for a bit.", "Quiet down, I'm guarding the dreams."],
+    "neutral": ['... (ears perk up)', 'And then?', "I'm listening to this sentence.", '(Tail wags)'],
 }
 
 
@@ -3854,7 +3856,7 @@ def otherworld_improv_check():
     assert improv_mood_for("rant", "search", bonds) in ("tease", "neutral")
     for m in MODE_SKIN_UI_ORDER:
         t = otherworld_improv(m, "chat", bonds)
-        assert isinstance(t, str) and len(t) < 24
+        assert isinstance(t, str) and len(t) < 90
     return True
 
 
@@ -3882,10 +3884,10 @@ def ow_scene_decorations(scene):
     """场景 → (背景色, 光晕色, 醒着的人格 mode 列表, 装饰文案)。"""
     s = scene if scene in OW_SCENES else "day"
     table = {
-        "dawn":  ((72, 66, 96), (108, 98, 140), None, "晨光微亮"),
-        "day":   ((92, 112, 148), (128, 148, 184), None, "阳光正好"),
-        "dusk":  ((92, 62, 84), (130, 92, 116), None, "黄昏暖光"),
-        "night": ((20, 22, 40), (34, 36, 62), _OW_SLEEPY_MODES, "夜深了，轻一点"),
+        "dawn":  ((72, 66, 96), (108, 98, 140), None, 'Morning light is bright'),
+        "day":   ((92, 112, 148), (128, 148, 184), None, 'Sunshine is just right'),
+        "dusk":  ((92, 62, 84), (130, 92, 116), None, 'Evening warm light'),
+        "night": ((20, 22, 40), (34, 36, 62), _OW_SLEEPY_MODES, 'Night has fallen, keep it quiet'),
     }
     bg, halo, sleepy, tip = table[s]
     awake = list(MODE_SKIN_UI_ORDER) if sleepy is None else [
@@ -3917,19 +3919,19 @@ _V2_PERSONA_PREFIX = "TZ2:P:"
 def persona_validate(card):
     """校验人格卡；规范化后返回 dict，非法抛 ValueError。"""
     if not isinstance(card, dict):
-        raise ValueError("人格卡必须是对象")
+        raise ValueError('Persona card must be an object')
     out = {}
     for k in PERSONA_FIELDS:
         v = card.get(k, "")
         # rgb 保留原类型（list/tuple/str），其它字段一律字符串化
         out[k] = v if k == "rgb" else str(v or "").strip()
     if not out["name"]:
-        raise ValueError("人格卡缺名字")
-    if len(out["name"]) > 12:
-        raise ValueError("名字太长（最多 12 字）")
+        raise ValueError('Persona card missing name')
+    if len(out["name"]) > 32:
+        raise ValueError('Name too long (max 32 characters)')
     for k in ("title", "style", "catch"):
-        if len(out[k]) > 80:
-            raise ValueError("%s 太长（最多 80 字）" % k)
+        if len(out[k]) > 240:
+            raise ValueError('%s is too long (max 240 characters)' % k)
     rgb = out["rgb"]
     # 分享码往返后 rgb 是 list；手工填写时是 "r,g,b" 字符串；两种都接受。
     vals = None
@@ -3946,11 +3948,11 @@ def persona_validate(card):
         if all(0 <= v <= 255 for v in vals):
             out["rgb"] = vals
         else:
-            raise ValueError("颜色分量须在 0-255")
+            raise ValueError('Color component must be 0-255')
     elif not rgb:
         out["rgb"] = (240, 230, 210)
     else:
-        raise ValueError("颜色格式应为 r,g,b")
+        raise ValueError('Color format should be r,g,b')
     return out
 
 
@@ -3967,17 +3969,17 @@ def persona_import_code(code):
     import json as _j
     s = str(code or "").strip()
     if not s.startswith(_V2_PERSONA_PREFIX):
-        raise ValueError("不是人格卡分享码")
+        raise ValueError('Not a persona card share code')
     try:
         raw = _v2_b64.urlsafe_b64decode(s[len(_V2_PERSONA_PREFIX):].encode("ascii"))
         obj = _j.loads(raw.decode("utf-8"))
     except Exception:
-        raise ValueError("分享码损坏")
+        raise ValueError('Sharing code damaged')
     if not isinstance(obj, dict):
-        raise ValueError("分享码内容非法")
+        raise ValueError('Share code content illegal')
     extra = set(obj) - set(PERSONA_FIELDS)
     if extra:
-        raise ValueError("分享码含未知字段")
+        raise ValueError('Share code contains unknown fields')
     return persona_validate(obj)
 
 
@@ -3996,24 +3998,24 @@ def custom_persona_entries(custom_cards=None):
 
 
 def persona_card_check():
-    card = {"name": "小侦探", "title": "爱查案的小猫", "style": "抽丝剥茧，冷静提问。",
-            "catch": "线索呢？", "rgb": "210,225,240"}
+    card = {"name": 'Little Detective', "title": 'Cat detective', "style": 'Peel back layers, ask calmly.',
+            "catch": 'Where are the clues?', "rgb": "210,225,240"}
     norm = persona_validate(card)
     assert norm["rgb"] == (210, 225, 240)
     code = persona_export_code(card)
     assert code.startswith(_V2_PERSONA_PREFIX)
     back = persona_import_code(code)
-    assert back["name"] == "小侦探" and back["rgb"] == (210, 225, 240)
+    assert back["name"] == 'Little Detective' and back["rgb"] == (210, 225, 240)
     assert len(custom_persona_entries([card])) == 1
     for bad in ("", "TZ2:P:!!!", "TZ2:X:" + code.split(":", 2)[-1]):
         try:
             persona_import_code(bad)
-            raise AssertionError("非法分享码应被拒")
+            raise AssertionError('Illegal sharing code should be rejected')
         except ValueError:
             pass
     try:
         persona_validate({"name": ""})
-        raise AssertionError("空名字应被拒")
+        raise AssertionError('Empty name should be rejected')
     except ValueError:
         pass
     return True
@@ -4031,7 +4033,7 @@ def skin_tint_preset(name, rm, gm, bm):
             return round(max(0.1, min(2.0, float(v))), 3)
         except Exception:
             return 1.0
-    return {"name": str(name or "新皮肤").strip()[:16] or "新皮肤",
+    return {"name": str(name or 'New skin').strip()[:48] or 'New skin',
             "r": _c(rm), "g": _c(gm), "b": _c(bm)}
 
 
@@ -4049,10 +4051,10 @@ def skin_tint_mult(pre):
 def skin_share_code(pre):
     """调色预设 → 分享码。"""
     import json as _j
-    p = skin_tint_preset(pre.get("name", "新皮肤"),
+    p = skin_tint_preset(pre.get("name", 'New skin'),
                          *skin_tint_mult(pre)) if isinstance(pre, dict) else None
     if p is None:
-        raise ValueError("预设非法")
+        raise ValueError('Presets illegal')
     raw = _j.dumps(p, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return _V2_SKIN_PREFIX + _v2_b64.urlsafe_b64encode(raw).decode("ascii")
 
@@ -4062,29 +4064,29 @@ def skin_import_code(code):
     import json as _j
     s = str(code or "").strip()
     if not s.startswith(_V2_SKIN_PREFIX):
-        raise ValueError("不是皮肤分享码")
+        raise ValueError('Not a skin share code')
     try:
         obj = _j.loads(_v2_b64.urlsafe_b64decode(
             s[len(_V2_SKIN_PREFIX):].encode("ascii")).decode("utf-8"))
     except Exception:
-        raise ValueError("分享码损坏")
+        raise ValueError('Sharing code damaged')
     if not isinstance(obj, dict) or set(obj) - {"name", "r", "g", "b"}:
-        raise ValueError("分享码内容非法")
+        raise ValueError('Share code content illegal')
     return skin_tint_preset(obj.get("name"), obj.get("r", 1),
                             obj.get("g", 1), obj.get("b", 1))
 
 
 def skin_share_check():
-    pre = skin_tint_preset("薄荷绿", 0.82, 1.16, 1.02)
+    pre = skin_tint_preset('Mint Green', 0.82, 1.16, 1.02)
     assert skin_tint_mult(pre) == (0.82, 1.16, 1.02)
     code = skin_share_code(pre)
     assert code.startswith(_V2_SKIN_PREFIX)
     back = skin_import_code(code)
-    assert back["name"] == "薄荷绿" and back["r"] == 0.82
+    assert back["name"] == 'Mint Green' and back["r"] == 0.82
     assert skin_tint_mult(skin_tint_preset("x", 99, -1, "?")) == (2.0, 0.1, 1.0)
     try:
         skin_import_code("TZ2:P:bad")
-        raise AssertionError("错误前缀应被拒")
+        raise AssertionError('Error prefix should be rejected')
     except ValueError:
         pass
     return True
@@ -4102,20 +4104,20 @@ def skit_validate(skit):
         try:
             skit = _j.loads(skit)
         except Exception:
-            raise ValueError("剧情包不是合法 JSON")
+            raise ValueError('Plot package is not valid JSON')
     if not isinstance(skit, dict):
-        raise ValueError("剧情包必须是对象")
-    title = str(skit.get("title") or "未命名小剧场").strip()[:24]
+        raise ValueError('Story pack must be an object')
+    title = str(skit.get("title") or 'Untitled Skit').strip()[:80]
     cast = skit.get("cast") or []
     if not isinstance(cast, list) or not cast:
-        raise ValueError("剧情包缺参与人格")
+        raise ValueError('Story pack missing participating personas')
     cast = [str(x) for x in cast if str(x) in MODE_SKIN_UI_ORDER][:17]
     if not cast:
-        raise ValueError("剧情包参与人格不合法")
-    topic = str(skit.get("topic") or "随便聊聊")[:60]
+        raise ValueError('Participating personas in story pack are illegal')
+    topic = str(skit.get("topic") or 'Chat casually')[:60]
     acts = skit.get("acts") or []
     if not isinstance(acts, list) or len(acts) > 32:
-        raise ValueError("剧情幕数须在 0-32")
+        raise ValueError('Story episode number must be between 0-32')
     clean_acts = []
     for a in acts:
         if not isinstance(a, dict):
@@ -4152,31 +4154,31 @@ def skit_import_code(code):
     import json as _j
     s = str(code or "").strip()
     if not s.startswith(_V2_SKIT_PREFIX):
-        raise ValueError("不是剧情分享码")
+        raise ValueError('Not a story share code')
     try:
         obj = _j.loads(_v2_b64.urlsafe_b64decode(
             s[len(_V2_SKIT_PREFIX):].encode("ascii")).decode("utf-8"))
     except Exception:
-        raise ValueError("分享码损坏")
+        raise ValueError('Sharing code damaged')
     return skit_validate(obj)
 
 
 def skit_check():
-    sk = {"title": "嘴替与资料员", "cast": ["rant", "search"],
-          "topic": "谁的瓜子更香", "acts": [
-              {"speaker": "rant", "text": "我先说！"},
-              {"speaker": "search", "text": "查过了，是我。"}], "random": False}
+    sk = {"title": 'Voice substitute and data clerk', "cast": ["rant", "search"],
+          "topic": 'Whose melon seed is more fragrant', "acts": [
+              {"speaker": "rant", "text": "I'll go first!"},
+              {"speaker": "search", "text": "Checked, it's me"}], "random": False}
     p = skit_validate(sk)
     assert len(p["cast"]) == 2 and len(p["acts"]) == 2
     plan = skit_run_plan(p)
-    assert plan[0] == ("rant", "我先说！")
+    assert plan[0] == ("rant", "I'll go first!")
     code = skit_share_code(p)
-    assert skit_import_code(code)["title"] == "嘴替与资料员"
+    assert skit_import_code(code)["title"] == 'Voice substitute and data clerk'
     auto = skit_run_plan({"cast": ["code", "sleep"]})
     assert len(auto) == 2 and all(isinstance(x[1], str) for x in auto)
     try:
         skit_validate({"title": "x", "cast": ["bogus"]})
-        raise AssertionError("非法人格应被滤掉")
+        raise AssertionError('Non-human persona should be filtered out')
     except ValueError:
         pass
     return True
@@ -4290,7 +4292,7 @@ def custom_skin_save_tinted(data_dir, name, rgb_mult, base_img=None):
     """
     try:
         if base_img is None:
-            return (False, "缺底图，请从平台层传入猫图")
+            return (False, 'Missing background image, please pass cat image from platform layer')
         r, g, b, a = base_img.convert("RGBA").split()
         rm, gm, bm = skin_tint_mult({"r": rgb_mult[0], "g": rgb_mult[1],
                                      "b": rgb_mult[2]})
@@ -4313,15 +4315,15 @@ def custom_skin_save_tinted(data_dir, name, rgb_mult, base_img=None):
             except Exception:
                 pass
     except Exception as e:
-        return (False, "调色皮肤保存失败：%s" % e)
+        return (False, 'Color skin save failed: %s' % e)
 
 
 def v2_storage_check():
-    cards = [{"name": "小侦探", "title": "爱查案", "style": "冷静提问",
-              "catch": "线索呢？", "rgb": "210,225,240"}]
+    cards = [{"name": 'Little Detective', "title": 'Love solving cases', "style": 'Calmly ask questions',
+              "catch": 'Where are the clues?', "rgb": "210,225,240"}]
     assert save_custom_personas("/tmp/v2_store_test", cards)
     back = load_custom_personas("/tmp/v2_store_test")
-    assert len(back) == 1 and back[0]["name"] == "小侦探"
+    assert len(back) == 1 and back[0]["name"] == 'Little Detective'
     res = otherworld_residents_with_custom("/tmp/v2_store_test")
     assert len(res) == 18 and res[-1].get("guest")
     seats = otherworld_seats_extended(18)
@@ -4336,47 +4338,47 @@ def v2_storage_check():
 # 今日大厅事件表：每个事件两选项，选项对相关人格好感有增减。
 # 字段：id, title, desc, cast(参与 mode), choices=[(文案, {pair_key: delta}), ...]
 OW_EVENTS = (
-    {"id": "snack", "title": "小鱼干不见了",
-     "desc": "抽屉里的小鱼干少了一块，大家面面相觑。",
+    {"id": "snack", "title": 'Dried fish gone',
+     "desc": 'A small piece of dried fish missing from the drawer, everyone looked at each other in confusion.',
      "cast": ("chat", "kitchen", "rant"),
      "choices": (
-         ("先问问小厨", {ow_pair_key("chat", "kitchen"): 6,
+         ('Ask Little Chef first', {ow_pair_key("chat", "kitchen"): 6,
                        ow_pair_key("rant", "kitchen"): -3}),
-         ("让小炮主持公道", {ow_pair_key("chat", "rant"): 6,
+         ('Let Little Cannon preside over justice', {ow_pair_key("chat", "rant"): 6,
                          ow_pair_key("rant", "kitchen"): 4}),
      )},
-    {"id": "quarrel", "title": "嘴替和资料员杠上了",
-     "desc": "小炮和小书童为一句话争得不可开交。",
+    {"id": "quarrel", "title": 'Voice substitute and data clerk are arguing',
+     "desc": 'Little cannon and Little scribe fought irreconcilably over one sentence.',
      "cast": ("rant", "search"),
      "choices": (
-         ("帮小炮说话", {ow_pair_key("rant", "search"): -8,
+         ('Speak up for Little Cannon', {ow_pair_key("rant", "search"): -8,
                        ow_pair_key("chat", "rant"): 4}),
-         ("劝他们和好", {ow_pair_key("rant", "search"): 10,
+         ('Persuade them to make up', {ow_pair_key("rant", "search"): 10,
                        ow_pair_key("chat", "search"): 3}),
      )},
-    {"id": "latenight", "title": "深夜谁还醒着",
-     "desc": "夜深了，大厅只剩几盏灯，谁还没睡？",
+    {"id": "latenight", "title": "Who's awake late at night?",
+     "desc": "Night has fallen, only a few lights remain in the hall, who hasn't slept yet?",
      "cast": ("sleep", "nostalgia", "local"),
      "choices": (
-         ("陪小眠聊会儿", {ow_pair_key("chat", "sleep"): 6}),
-         ("听小忆翻旧账", {ow_pair_key("chat", "nostalgia"): 6,
+         ('Accompany Little Sleep for a chat', {ow_pair_key("chat", "sleep"): 6}),
+         ('Listen to Little Memory recount old scores', {ow_pair_key("chat", "nostalgia"): 6,
                         ow_pair_key("sleep", "nostalgia"): 4}),
      )},
-    {"id": "newskin", "title": "大家发现了一件新毛色",
-     "desc": "桌上多了一件没见过的毛色，谁想先试？",
+    {"id": "newskin", "title": 'Everyone discovered a new fur color',
+     "desc": 'A new unseen fur color appeared on the table, who wants to try first?',
      "cast": ("chat", "social", "writing"),
      "choices": (
-         ("让阿灵先试", {ow_pair_key("chat", "social"): 5}),
-         ("让小笔评评", {ow_pair_key("chat", "writing"): 5,
+         ('Let Ah Ling try first', {ow_pair_key("chat", "social"): 5}),
+         ('Let Little Pen review', {ow_pair_key("chat", "writing"): 5,
                        ow_pair_key("social", "writing"): -2}),
      )},
-    {"id": "game", "title": "要不要一起玩一局",
-     "desc": "小群张罗着大家玩赛跑，气氛正热。",
+    {"id": "game", "title": 'Want to play a game together',
+     "desc": 'Little group is organizing everyone for a race, atmosphere is hot.',
      "cast": ("group", "code", "study"),
      "choices": (
-         ("报名！", {ow_pair_key("chat", "group"): 6,
+         ('Sign up!', {ow_pair_key("chat", "group"): 6,
                    ow_pair_key("code", "study"): 3}),
-         ("先看他们跑", {ow_pair_key("chat", "group"): -2,
+         ('Watch them run first', {ow_pair_key("chat", "group"): -2,
                        ow_pair_key("code", "study"): 2}),
      )},
 )
@@ -4420,17 +4422,17 @@ def ow_event_check():
     assert len(OW_EVENTS) >= 3
     for ev in OW_EVENTS:
         assert ev.get("id") and ev.get("title") and ev.get("desc")
-        assert len(ev.get("choices", ())) == 2, "每个事件须两选项"
+        assert len(ev.get("choices", ())) == 2, 'Each event must have two options'
         for m in ev.get("cast", ()):
-            assert m in MODE_SKIN_UI_ORDER, "事件人格须合法"
+            assert m in MODE_SKIN_UI_ORDER, 'Event persona must be legal'
     ev = ow_event_plan(0)
     assert isinstance(ev, dict) and ev.get("title")
     bonds = ow_initial_bonds()
     before = dict(bonds)
     after = ow_event_apply(ev, 0, bonds)
-    assert after != before, "选项应改变好感"
-    assert bonds == before, "apply 不改原 dict"
-    assert ow_event_apply(ev, 99, bonds) == bonds, "越界选项不改"
+    assert after != before, 'Options should change affection.'
+    assert bonds == before, 'apply does not change original dict.'
+    assert ow_event_apply(ev, 99, bonds) == bonds, "Out-of-bounds options shouldn't change"
     return True
 
 
@@ -4451,12 +4453,12 @@ def skit_cast_residents(skit, custom_cards=None):
 
 
 def skit_check_v2():
-    sk = {"title": "辩论赛", "cast": ["rant", "search"],
-          "topic": "谁的瓜子香", "acts": [
-              {"speaker": "rant", "text": "我先说"},
-              {"speaker": "search", "text": "查过了是我"}]}
+    sk = {"title": 'Debate match', "cast": ["rant", "search"],
+          "topic": 'Whose melon seeds smell better', "acts": [
+              {"speaker": "rant", "text": "I'll speak first"},
+              {"speaker": "search", "text": "Checked, it's me"}]}
     res = skit_cast_residents(sk)
-    assert len(res) == 2 and res[0]["name"] == "小炮"
+    assert len(res) == 2 and res[0]["name"] == 'Small Cannon'
     plan = skit_run_plan(sk)
     assert len(plan) == 2 and plan[0][0] == "rant"
     return True
@@ -4506,11 +4508,11 @@ def save_skit_list(data_dir, skits):
 def skit_storage_check():
     D = "/tmp/v2_skit_store_test"
     os.makedirs(D, exist_ok=True)
-    sk = {"title": "辩论赛", "cast": ["rant", "search"], "topic": "瓜子",
-          "acts": [{"speaker": "rant", "text": "我先说"}]}
+    sk = {"title": 'Debate match', "cast": ["rant", "search"], "topic": 'Melon seed',
+          "acts": [{"speaker": "rant", "text": "I'll speak first"}]}
     assert save_skit_list(D, [sk])
     back = load_skit_list(D)
-    assert len(back) == 1 and back[0]["title"] == "辩论赛"
+    assert len(back) == 1 and back[0]["title"] == 'Debate match'
     return True
 
 
@@ -4522,21 +4524,21 @@ def skit_storage_check():
 # 大厅是 760x640，底部聊天栏占 y>518，顶部标题栏 y<56，
 # 所以房间都放在 56~510 之间。
 HOME_ROOMS = (
-    {"id": "bedroom", "name": "卧室", "rect": (16, 68, 372, 300),
-     "floor": (72, 66, 104), "props": "床·书架·月光"},
-    {"id": "kitchen", "name": "厨房", "rect": (388, 68, 744, 300),
-     "floor": (96, 78, 66), "props": "灶台·餐桌·小鱼干"},
-    {"id": "yard", "name": "院子", "rect": (16, 312, 744, 508),
-     "floor": (62, 104, 78), "props": "草地·水池·小树"},
+    {"id": "bedroom", "name": 'Bedroom', "rect": (16, 68, 372, 300),
+     "floor": (72, 66, 104), "props": 'Bed · Bookshelf · Moonlight'},
+    {"id": "kitchen", "name": 'Kitchen', "rect": (388, 68, 744, 300),
+     "floor": (96, 78, 66), "props": 'Stove · Dining table · Dried fish'},
+    {"id": "yard", "name": 'Courtyard', "rect": (16, 312, 744, 508),
+     "floor": (62, 104, 78), "props": 'Grass · Water pool · Little tree'},
 )
 
 # 动作池：每个房间适合做的动作
 HOME_ACTIONS = {
-    "bedroom": ("睡觉", "打盹", "看书", "发呆", "伸懒腰"),
-    "kitchen": ("吃饭", "喝水", "洗小鱼干", "偷吃", "做饭"),
-    "yard": ("散步", "追蝴蝶", "晒太阳", "玩球", "浇花", "捉迷藏"),
+    "bedroom": ('Sleep', 'Nap', 'Read book', 'Daydream', 'Stretch out'),
+    "kitchen": ('Eat', 'Drink water', 'Wash dried fish', 'Steal eat', 'Cook'),
+    "yard": ('Stroll', 'Chase butterflies', 'Sunbathe', 'Play with ball', 'Water flowers', 'Hide and seek'),
 }
-_HOME_MOVE = "走动"
+_HOME_MOVE = 'Move around'
 _HOME_ACTIONS_ALL = tuple(a for v in HOME_ACTIONS.values() for a in v)
 
 
@@ -4554,7 +4556,7 @@ def home_space_agents(residents, rng=None):
         y = r.randint(y0 + 50, y1 - 40)
         agents.append({
             "mode": res.get("mode", "chat"),
-            "name": res.get("name", "团子"),
+            "name": res.get("name", 'Tuanzi'),
             "rgb": res.get("rgb", (240, 230, 210)),
             "room": room["id"],
             "x": float(x), "y": float(y),
@@ -4616,9 +4618,9 @@ def home_space_step(agents, tick=0, rng=None):
             d = ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5
             if d < 70 and r.random() < 0.22:
                 line = r.choice((
-                    "一起%s吧" % HOME_ACTIONS[a["room"]][0],
-                    "你也在这儿呀", "喵～", "来玩呀！",
-                    "这边有好东西", "陪我一会儿嘛",
+                    "Let's %s together" % HOME_ACTIONS[a["room"]][0],
+                    "You're here too", 'Meow~', 'Come play!',
+                    'There are good things here', 'Play with me for a while',
                 ))
                 interactions.append((a["name"], b["name"], line))
                 break
@@ -4634,7 +4636,7 @@ def home_space_check():
     for t in range(1, 40):
         home_space_step(agents, t, rng=random.Random(t))
     p1 = [(a["x"], a["y"]) for a in agents]
-    assert p0 != p1, "agent 应走动"
+    assert p0 != p1, 'Agent should move around'
     assert all(a["room"] in ("bedroom", "kitchen", "yard") for a in agents)
     # 坐标都在各自房间内
     for a in agents:
@@ -4658,16 +4660,16 @@ def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=No
     f_room = load_font(16, bold=True)
     # 顶部标题栏
     d.rectangle([0, 0, OW_W, 56], fill=(44, 40, 66, 255))
-    d.text((18, 16), "团子的小窝", font=f_title, fill=(255, 224, 160))
+    d.text((18, 16), "Tuanzi's little den", font=f_title, fill=(255, 224, 160))
     if growth:
-        d.text((360, 24), "%s季 Lv.%d" % (
+        d.text((360, 24), '%s Season Lv.%d' % (
             growth["season"], growth["level"]),
             font=f_small, fill=tuple(growth["season_accent"]))
-    d.text((460, 24), "卧室 · 厨房 · 院子", font=f_small,
+    d.text((460, 24), 'Bedroom · Kitchen · Yard', font=f_small,
            fill=(190, 186, 220))
     d.rounded_rectangle([232, 12, 344, 46], radius=8,
                         fill=(88, 70, 70), outline=(220, 160, 160))
-    d.text((246, 20), "回大厅", font=f_title, fill=(255, 215, 215))
+    d.text((246, 20), 'Return to hall', font=f_title, fill=(255, 215, 215))
     # 三个房间
     for rm in HOME_ROOMS:
         x0, y0, x1, y1 = rm["rect"]
@@ -4689,14 +4691,14 @@ def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=No
             d.rectangle([x0 + 20, y1 - 74, x1 - 20, y1 - 58], fill=(150, 120, 92))
             d.ellipse([x1 - 120, y0 + 66, x1 - 44, y0 + 118],
                       fill=(178, 150, 118), outline=(220, 190, 150))
-            d.text((x1 - 112, y0 + 82), "锅", font=f_small, fill=(70, 50, 40))
+            d.text((x1 - 112, y0 + 82), 'Pot', font=f_small, fill=(70, 50, 40))
         else:
             for gx in range(x0 + 24, x1 - 24, 46):
                 d.line([(gx, y1 - 16), (gx + 8, y1 - 30)],
                        fill=(110, 160, 100), width=2)
             d.ellipse([x1 - 130, y0 + 70, x1 - 40, y0 + 130],
                       fill=(80, 140, 170), outline=(150, 200, 220))
-            d.text((x1 - 112, y0 + 92), "水池", font=f_small, fill=(235, 245, 255))
+            d.text((x1 - 112, y0 + 92), 'Pool', font=f_small, fill=(235, 245, 255))
     # v2.7 方向2：房间布置——用收集的皮肤/成就当摆件
     if decor:
         # 摆件文字放在房间顶部标题行右侧，避开猫的走动区
@@ -4710,13 +4712,13 @@ def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=No
     # 团子们：走动中的猫 + 动作/名字标签
     for ai, a in enumerate(agents or []):
         cx, cy = int(a["x"]), int(a["y"])
-        if a.get("action") == "睡觉" or a.get("action") == "打盹":
+        if a.get("action") == 'Sleep' or a.get("action") == 'Nap':
             _ow_cat_avatar(d, cx, cy, a["rgb"], radius=22)
             d.text((cx + 16, cy - 22), "Z z", font=f_small, fill=(210, 210, 255))
         else:
             _ow_cat_avatar(d, cx, cy, a["rgb"], radius=22)
         # v2.6 方向3：主团子（第一只）的羁绊配饰，画在头右侧不挡动作文字
-        if growth and growth.get("accessory") != "无" and ai == 0:
+        if growth and growth.get("accessory") != 'None' and ai == 0:
             ar = growth["accessory_rgb"]
             ax, ay = cx + 20, cy - 10
             if growth["level"] >= 5:
@@ -4743,23 +4745,23 @@ def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=No
     if interactions:
         na, nb, line = interactions[-1]
         by = OW_H - 168
-        bw = text_width(d, "%s 和 %s：%s" % (na, nb, line), f_small) + 20
+        bw = text_width(d, '%s and %s: %s' % (na, nb, line), f_small) + 20
         bx = max(20, min(OW_W - bw - 20, OW_W // 2 - bw // 2))
         d.rounded_rectangle([bx, by, bx + bw, by + 26], radius=8,
                             fill=(255, 250, 235, 235), outline=(220, 180, 120))
-        d.text((bx + 10, by + 5), "%s 和 %s：%s" % (na, nb, line),
+        d.text((bx + 10, by + 5), '%s and %s: %s' % (na, nb, line),
                font=f_small, fill=(70, 54, 40))
     # 底部状态栏
     d.rounded_rectangle([16, OW_H - 118, OW_W - 16, OW_H - 14], radius=12,
                         fill=(44, 46, 70, 245), outline=(120, 120, 160))
-    d.text((28, OW_H - 112), "小窝 · 第 %d 帧" % tick, font=f_small,
+    d.text((28, OW_H - 112), 'Small den · Frame %d' % tick, font=f_small,
            fill=(190, 190, 225))
     if growth and growth.get("trophies"):
-        names = "、".join(t["name"] for t in growth["trophies"][:6])
-        d.text((28, OW_H - 88), "成就：%s（右键切回大厅）" % names[:52],
+        names = ", ".join(t["name"] for t in growth["trophies"][:6])
+        d.text((28, OW_H - 88), 'Achievement: %s (Right-click to return to lobby)' % names[:52],
                font=f_small, fill=(230, 200, 140))
     else:
-        d.text((28, OW_H - 88), "点右键菜单可切回大厅聊天 / 上演小剧场",
+        d.text((28, OW_H - 88), 'Right-click menu can switch back to lobby chat / stage the little theater',
                font=f_small, fill=(150, 152, 190))
     return img
 
@@ -4768,7 +4770,7 @@ def home_space_check_render():
     res = otherworld_residents()[:8]
     agents = home_space_agents(res, rng=random.Random(7))
     home_space_step(agents, 1, rng=random.Random(1))
-    img = compose_home_space(agents, [("团子", "小墨", "陪我玩呀")], tick=1)
+    img = compose_home_space(agents, [('Tuanzi', 'Little Mo', 'Play with me')], tick=1)
     assert img.size == (OW_W, OW_H)
     return True
 
@@ -4779,12 +4781,12 @@ def home_space_check_render():
 
 # bond 羁绊等级阈值（用户与团子的关系）。bond 一直由现有代码累积，这里只读。
 BOND_LEVELS = (
-    (0,    1, "初遇",   "初次见面，团子还有点怕生"),
-    (30,   2, "熟悉",   "记住你的气味啦"),
-    (100,  3, "朋友",   "会主动蹭蹭你了"),
-    (300,  4, "挚友",   "有什么都想跟你分享"),
-    (800,  5, "家人",   "你就是团子的全世界"),
-    (2000, 6, "灵魂伴侣", "隔着屏幕也能感觉到你"),
+    (0,    1, 'First meeting',   'At first, Tuanzi was a bit shy'),
+    (30,   2, 'Familiar',   'Remember your scent'),
+    (100,  3, 'Friend',   'Will actively rub against you now'),
+    (300,  4, 'Best friend',   'Want to share everything with you'),
+    (800,  5, 'Family member',   "You are Tuanzi's whole world"),
+    (2000, 6, 'Soulmate', 'Can feel your presence through the screen'),
 )
 
 
@@ -4829,7 +4831,7 @@ def bond_diary_view(journal=None, n=30):
             day = time.strftime("%Y-%m-%d", lt)
             hhmm = time.strftime("%H:%M", lt)
         except Exception:
-            day, hhmm = "未知日期", "--:--"
+            day, hhmm = 'Unknown date', "--:--"
         groups.setdefault(day, []).append({
             "time": hhmm,
             "user": str(e.get("user") or "")[:160],
@@ -4860,14 +4862,14 @@ def bond_memory_view(memories=None, milestone_keys=None, n=12):
         recalls.append({"when": when, "text": txt})
     # 陪伴成就名（和 pet_mac._check_milestones 的 key 对应）
     names = {
-        "day_7": "认识 7 天", "day_30": "陪伴一月",
-        "day_100": "陪伴百天", "day_365": "一周年",
-        "feed_10": "投喂 10 次", "feed_50": "投喂 50 次",
-        "feed_100": "投喂 100 次", "feed_500": "投喂 500 次",
-        "pet_50": "摸摸 50 次", "pet_100": "摸摸 100 次",
-        "play_50": "玩耍 50 次", "checkin_7": "签到 7 天",
-        "snack_20": "小鱼干 20 根", "focus_1": "首次专注",
-        "focus_10": "专注 10 次", "water_50": "喝水 50 杯",
+        "day_7": 'Known for 7 days', "day_30": 'Companionship for one month',
+        "day_100": 'Companionship for 100 days', "day_365": 'One year anniversary',
+        "feed_10": 'Feeding 10 times', "feed_50": 'Feeding 50 times',
+        "feed_100": 'Feeding 100 times', "feed_500": 'Feeding 500 times',
+        "pet_50": 'Petting 50 times', "pet_100": 'Petting 100 times',
+        "play_50": 'Playing 50 times', "checkin_7": 'Check-in for 7 days',
+        "snack_20": '20 dried fish', "focus_1": 'First focus session',
+        "focus_10": 'Focused 10 times', "water_50": 'Drank 50 cups of water',
     }
     achieved = []
     for k in sorted(set(milestone_keys or [])):
@@ -4877,15 +4879,15 @@ def bond_memory_view(memories=None, milestone_keys=None, n=12):
 
 def bond_check():
     lv = bond_level(0)
-    assert lv["level"] == 1 and lv["title"] == "初遇"
+    assert lv["level"] == 1 and lv["title"] == 'First meeting'
     assert bond_level(150)["level"] == 3
     assert bond_level(99999)["maxed"]
     now = time.time()
-    jr = [{"t": now, "user": "你好", "reply": "喵", "mood": "开心"},
-          {"t": now - 86400, "user": "昨天", "reply": "嗯", "tags": ["闲聊"]}]
+    jr = [{"t": now, "user": 'Hello', "reply": 'Meow', "mood": 'Happy'},
+          {"t": now - 86400, "user": 'yesterday', "reply": 'Hmm', "tags": ['Chit-chat']}]
     days = bond_diary_view(jr)
     assert len(days) == 2 and days[0][0] >= days[1][0]
-    mv = bond_memory_view([{"t": now, "text": "第一次见面"}],
+    mv = bond_memory_view([{"t": now, "text": 'First meeting'}],
                           ["day_7", "feed_10"])
     assert len(mv["recalls"]) == 1 and len(mv["achievements"]) == 2
     return True
@@ -4897,12 +4899,12 @@ def bond_check():
 
 # 每个羁绊等级对应的称呼、亲昵度、怕生程度、解锁的互动。
 _BOND_BEHAVIOR = (
-    (1, "你",     "初识的客人", 0.0, 0.8, ()),
-    (2, "你呀",   "有点熟了",   0.2, 0.5, ("主动问候",)),
-    (3, "朋友",   "我的朋友",   0.5, 0.2, ("主动问候", "分享小事", "撒娇")),
-    (4, "最好的你", "最亲近的人", 0.8, 0.0, ("主动问候", "分享小事", "撒娇", "黏人", "翻旧账")),
-    (5, "家人",   "我的家人",   1.0, 0.0, ("主动问候", "分享小事", "撒娇", "黏人", "翻旧账", "专属称呼")),
-    (6, "命中注定", "全世界",   1.0, 0.0, ("主动问候", "分享小事", "撒娇", "黏人", "翻旧账", "专属称呼", "心意相通")),
+    (1, 'You',     'New guest', 0.0, 0.8, ()),
+    (2, 'You',   'Getting a bit familiar',   0.2, 0.5, ('Proactive greeting',)),
+    (3, 'Friend',   'My friend',   0.5, 0.2, ('Proactive greeting', 'Share small things', 'Clinging')),
+    (4, 'The best you', 'The closest person', 0.8, 0.0, ('Proactive greeting', 'Share small things', 'Clinging', 'Stubbornly affectionate', 'Bringing up old scores')),
+    (5, 'Family member',   'My family member',   1.0, 0.0, ('Proactive greeting', 'Share small things', 'Clinging', 'Stubbornly affectionate', 'Bringing up old scores', 'Exclusive nickname')),
+    (6, 'Destined to meet', 'Whole world',   1.0, 0.0, ('Proactive greeting', 'Share small things', 'Clinging', 'Stubbornly affectionate', 'Bringing up old scores', 'Exclusive nickname', 'Mind connection')),
 )
 
 
@@ -4921,18 +4923,18 @@ def bond_ai_context(bond=0, memories=None, rng=None):
     """生成注入 AI 的关系段（让模型知道它和用户的亲疏）。"""
     b = bond_behavior(bond)
     r = rng or random
-    parts = ["（你们的关系）你们认识很久了，羁绊 Lv.%d「%s」，"
-             "你对他/她是「%s」——%s。" % (
+    parts = ['(The relationship) You\'ve known each other for a long time, Bond Lv.%d "%s",'
+             'You are "%s" —%s' % (
                  b["level"], b["title"], b["closeness"],
-                 "你还有点怕生，说话客气克制" if b["shy"] > 0.4
-                 else "你很亲近他/她，会自然地撒娇、亲近")]
-    if "专属称呼" in b["unlocked"]:
-        parts.append("可以亲昵地叫他/她「%s」，但别每句都叫。" % b["nickname"])
-    if "翻旧账" in b["unlocked"] and memories and r.random() < 0.35:
+                 'You are still a bit shy, speaking politely and restrainedly' if b["shy"] > 0.4
+                 else 'You are close to him/her, naturally acting spoiled and intimate')]
+    if 'Exclusive nickname' in b["unlocked"]:
+        parts.append("You may affectionately call them '%s', but not in every line." % b["nickname"])
+    if 'Bringing up old scores' in b["unlocked"] and memories and r.random() < 0.35:
         m = r.choice(memories)
         txt = str(m.get("text") or "").replace("\n", " ").strip()[:80]
         if txt:
-            parts.append("如果自然，可以提起你们以前的事：「%s」。" % txt)
+            parts.append('If natural, mention your past events: "%s".' % txt)
     return "".join(parts)
 
 
@@ -4941,23 +4943,23 @@ def bond_proactive_line(line, bond=0, rng=None):
     b = bond_behavior(bond)
     r = rng or random
     if b["shy"] > 0.4:
-        prefixes = ("那个……", "嗯，", "打扰一下，")
+        prefixes = ('Um...', 'Hmm,', 'Excuse me,')
         return r.choice(prefixes) + line
     if b["affection"] >= 0.8:
-        suffixes = ("想你啦！", "快过来嘛～", "一直等着你呢。", "最喜欢你了！")
-        return line + ("" if line.endswith(tuple("！!～~。")) else "，") + r.choice(suffixes)
+        suffixes = ('Thinking of you!', 'Come over~', 'Waiting for you all along', 'I love you most!')
+        return line + ("" if line.endswith(tuple("！!～~。")) else ", ") + r.choice(suffixes)
     return line
 
 
 def bond_behavior_check():
     lo, hi = bond_behavior(0), bond_behavior(99999)
     assert lo["shy"] > hi["shy"] and hi["affection"] > lo["affection"]
-    assert "撒娇" not in lo["unlocked"] and "撒娇" in hi["unlocked"]
-    ctx = bond_ai_context(99999, [{"text": "一起去看了海"}],
+    assert 'Clinging' not in lo["unlocked"] and 'Clinging' in hi["unlocked"]
+    ctx = bond_ai_context(99999, [{"text": 'We went to watch the sea'}],
                           rng=random.Random(1))
-    assert "Lv." in ctx and "撒娇" in ctx
-    line = bond_proactive_line("早啊", 99999, rng=random.Random(2))
-    assert line != "早啊" and len(line) < 60
+    assert "Lv." in ctx and ('Clinging' in ctx or 'acting spoiled' in ctx)
+    line = bond_proactive_line('Good morning', 99999, rng=random.Random(2))
+    assert line != 'Good morning' and len(line) < 120
     return True
 
 
@@ -4967,31 +4969,31 @@ def bond_behavior_check():
 
 # 一天的仪式时间线：id, 起止小时, 触发判断键, 团子陪做的话（会被羁绊改写）
 RITUAL_SCHEDULE = (
-    {"id": "morning_checkin", "name": "晨间签到", "hours": (6, 10),
+    {"id": "morning_checkin", "name": 'Morning check-in', "hours": (6, 10),
      "need": "not_checked_in", "lines": (
-         "早安！先签个到，今天也一起呀。",
-         "新的一天，我陪你从第一件事开始。",
-         "起来啦？喝口水，我们慢慢来。")},
-    {"id": "focus_company", "name": "专注陪伴", "hours": (9, 18),
+         "Good morning! Sign in first, let's do it together today too.",
+         "A new day, I'll accompany you from the first thing.",
+         "Get up? Drink some water, let's take our time.")},
+    {"id": "focus_company", "name": 'Focused companionship', "hours": (9, 18),
      "need": "focus_active", "lines": (
-         "你专注，我就在旁边安静陪着。",
-         "加油，我哪儿也不去。",
-         "专心做吧，我帮你守着时间。")},
-    {"id": "water_break", "name": "喝水时间", "hours": (10, 17),
+         "You're focused, so I'll quietly stay by your side.",
+         "Go ahead, I won't go anywhere.",
+         "Focus on what you're doing, I'll help you keep track of time.")},
+    {"id": "water_break", "name": 'Watering time', "hours": (10, 17),
      "need": "low_water", "lines": (
-         "喝口水吧，别忙忘了。",
-         "咕嘟咕嘟，一起补水～",
-         "杯子空了哦，喝完我陪你继续。")},
-    {"id": "afternoon", "name": "午后小憩", "hours": (13, 16),
+         "Drink some water, don't forget while busy.",
+         "Gurgle gurgle, let's hydrate together~",
+         "The cup is empty, finish it and I'll accompany you to continue.")},
+    {"id": "afternoon", "name": 'Afternoon nap', "hours": (13, 16),
      "need": "any", "lines": (
-         "午后啦，伸个懒腰？",
-         "有点困吧，歇一小会儿。",
-         "太阳正好，陪我晒会儿？")},
-    {"id": "night_diary", "name": "睡前回顾", "hours": (20, 24),
+         'Afternoon, stretch a little?',
+         'A bit sleepy, rest for a moment.',
+         'The sun is just right, let me bask with you?')},
+    {"id": "night_diary", "name": 'Evening review', "hours": (20, 24),
      "need": "any", "lines": (
-         "今天过得怎么样？写两句日记吧。",
-         "睡前跟我说说今天好不好？",
-         "把今天记下来，明天还能想起来。")},
+         'How was your day today? Write two lines of journal entry.',
+         'Tell me if today was good or bad before sleep.',
+         'Record today, so you can remember it tomorrow.')},
 )
 
 
@@ -5029,7 +5031,7 @@ def ritual_now(ts=None, state=None, hour=None):
 def ritual_line(ritual, bond=0, rng=None):
     """把仪式台词按羁绊等级润色（复用方向1的亲昵度）。"""
     r = rng or random
-    line = r.choice(ritual.get("lines") or ("一起做点什么吧。",))
+    line = r.choice(ritual.get("lines") or ("Let's do something together",))
     return bond_proactive_line(line, bond, rng=r)
 
 
@@ -5075,20 +5077,20 @@ def ritual_check():
 
 # 羁绊等级 → 配饰（画在小窝里的猫身上）
 _GROWTH_ACCESSORY = {
-    1: ("无", (0, 0, 0)),
-    2: ("小领结", (240, 150, 90)),
-    3: ("围巾", (200, 90, 90)),
-    4: ("蝴蝶结", (230, 130, 190)),
-    5: ("小皇冠", (250, 210, 90)),
-    6: ("星冠", (255, 230, 140)),
+    1: ('None', (0, 0, 0)),
+    2: ('Little bow tie', (240, 150, 90)),
+    3: ('Scarf', (200, 90, 90)),
+    4: ('Butterfly knot', (230, 130, 190)),
+    5: ('Little crown', (250, 210, 90)),
+    6: ('Star crown', (255, 230, 140)),
 }
 
 # 四季主题（按月份），每个含名字与强调色
 _SEASONS = (
-    ((3, 4, 5), "春", (120, 180, 120)),
-    ((6, 7, 8), "夏", (240, 200, 110)),
-    ((9, 10, 11), "秋", (220, 150, 90)),
-    ((12, 1, 2), "冬", (170, 200, 230)),
+    ((3, 4, 5), 'Spring', (120, 180, 120)),
+    ((6, 7, 8), 'Summer', (240, 200, 110)),
+    ((9, 10, 11), 'Autumn', (220, 150, 90)),
+    ((12, 1, 2), 'Winter', (170, 200, 230)),
 )
 
 
@@ -5099,19 +5101,19 @@ def season_for_time(ts=None):
     for months, name, accent in _SEASONS:
         if month in months:
             return {"name": name, "accent": accent}
-    return {"name": "春", "accent": _SEASONS[0][2]}
+    return {"name": 'Spring', "accent": _SEASONS[0][2]}
 
 
 def trophy_shelf(milestones=None, limit=8):
     """把已达成成就变成奖杯条目（限量，稳定排序）。"""
     names = {
-        "day_7": "七日", "day_30": "满月", "day_100": "百天",
-        "day_365": "周年", "feed_10": "投喂十", "feed_50": "投喂五十",
-        "feed_100": "投喂百", "feed_500": "投喂五百",
-        "pet_50": "摸摸五十", "pet_100": "摸摸百",
-        "play_50": "玩耍五十", "checkin_7": "签到七",
-        "snack_20": "鱼干二十", "focus_1": "初专注",
-        "focus_10": "专注十", "water_50": "饮水五十",
+        "day_7": '7 days', "day_30": 'Full moon', "day_100": '100 days',
+        "day_365": 'One year anniversary', "feed_10": 'Feeding 10', "feed_50": 'Feeding 50',
+        "feed_100": 'Feeding 100', "feed_500": 'Feeding 500',
+        "pet_50": 'Petting 50', "pet_100": 'Petting 100',
+        "play_50": 'Playing 50', "checkin_7": 'Check-in for 7',
+        "snack_20": '20 dried fish', "focus_1": 'First focus session',
+        "focus_10": 'Focused 10 times', "water_50": 'Drank 50 cups of water',
     }
     items = []
     for k in sorted(set(milestones or []))[:max(1, int(limit))]:
@@ -5138,7 +5140,7 @@ def growth_check():
     lo, hi = growth_appearance(0, []), growth_appearance(99999, ["day_7", "feed_10"])
     assert lo["accessory"] != hi["accessory"]
     assert hi["trophy_count"] == 2
-    assert season_for_time(time.mktime((2026, 7, 1, 0, 0, 0, 0, 0, -1)))["name"] == "夏"
+    assert season_for_time(time.mktime((2026, 7, 1, 0, 0, 0, 0, 0, -1)))["name"] == 'Summer'
     assert len(trophy_shelf(["a", "b", "c"], limit=2)) == 2
     return True
 
@@ -5149,9 +5151,9 @@ def growth_check():
 
 # 章节自动标题（按当天发生的关键词挑）
 _STORY_TITLES = (
-    ("feed", "投喂的一天"), ("play", "玩闹不停"), ("pet", "被摸得舒服"),
-    ("focus", "一起专注"), ("water", "喝水打卡"), ("milestone", "特别的日子"),
-    ("chat", "聊了好多"), ("quiet", "安静相伴"),
+    ("feed", 'A day of feeding'), ("play", 'Non-stop play'), ("pet", 'Comfortably petted'),
+    ("focus", 'Focus together'), ("water", 'Drink water check-in'), ("milestone", 'Special days'),
+    ("chat", 'Chatted so much'), ("quiet", 'Quiet companionship'),
 )
 
 
@@ -5175,7 +5177,7 @@ def story_chapters(journal=None, memories=None, milestones=None,
         b = bucket(day)
         user = str(e.get("user") or "").strip()[:60]
         if user:
-            b["entries"].append({"kind": "chat", "text": "你说：「%s」" % user})
+            b["entries"].append({"kind": "chat", "text": 'You said: "%s' % user})
             b["kinds"].add("chat")
     for m in (memories or []):
         if not isinstance(m, dict):
@@ -5187,15 +5189,15 @@ def story_chapters(journal=None, memories=None, milestones=None,
         txt = str(m.get("text") or "").strip()[:60]
         if txt:
             b = bucket(day)
-            b["entries"].append({"kind": "memory", "text": "记得那天：%s" % txt})
+            b["entries"].append({"kind": "memory", "text": 'Remember that day: %s' % txt})
             b["kinds"].add("chat")
     for ev in (events or []):
         day = str(ev.get("day") or "")
         if not day:
             continue
         b = bucket(day)
-        txt = str(ev.get("text") or ev.get("title") or "一起经历了一件事")[:60]
-        b["entries"].append({"kind": "event", "text": "大厅里：%s" % txt})
+        txt = str(ev.get("text") or ev.get("title") or 'Experienced something together')[:60]
+        b["entries"].append({"kind": "event", "text": 'In the lobby: %s' % txt})
         b["kinds"].add("event")
     # 成就按"今天达成"记一笔（用 milestone 传入的 {key: day}）
     if isinstance(milestones, dict):
@@ -5203,13 +5205,13 @@ def story_chapters(journal=None, memories=None, milestones=None,
             if not day:
                 continue
             b = bucket(str(day))
-            b["entries"].append({"kind": "milestone", "text": "解锁成就：%s" % key})
+            b["entries"].append({"kind": "milestone", "text": 'Unlocked achievement: %s' % key})
             b["kinds"].add("milestone")
     elif milestones:
         for key in milestones:
             day = time.strftime("%Y-%m-%d")
             b = bucket(day)
-            b["entries"].append({"kind": "milestone", "text": "解锁成就：%s" % key})
+            b["entries"].append({"kind": "milestone", "text": 'Unlocked achievement: %s' % key})
             b["kinds"].add("milestone")
 
     out = []
@@ -5218,13 +5220,13 @@ def story_chapters(journal=None, memories=None, milestones=None,
         b = chapters[day]
         kinds = b["kinds"]
         if "milestone" in kinds:
-            title = "特别的日子"
+            title = 'Special days'
         elif "event" in kinds:
-            title = "大厅里发生了事"
+            title = 'Something happened in the lobby'
         elif "chat" in kinds:
-            title = "聊了好多"
+            title = 'Chatted so much'
         else:
-            title = "安静相伴"
+            title = 'Quiet companionship'
         out.append({
             "day": day,
             "day_no": len(days) - i,
@@ -5237,7 +5239,7 @@ def story_chapters(journal=None, memories=None, milestones=None,
 
 def story_chapter_text(chapter):
     """把一章渲染成可读文本（Win 文本窗 / Mac 展示共用）。"""
-    lines = ["第 %d 天 · %s（%s）" % (
+    lines = ['Day %d · %s (%s)' % (
         chapter["day_no"], chapter["title"], chapter["day"])]
     for e in chapter.get("entries", []):
         lines.append("  · " + e["text"])
@@ -5246,14 +5248,14 @@ def story_chapter_text(chapter):
 
 def story_check():
     now = time.time()
-    jr = [{"t": now, "user": "今天去看了海"},
-          {"t": now - 86400, "user": "昨天试了新皮肤"}]
-    mem = [{"t": now, "text": "第一次见面"}]
-    evs = [{"day": time.strftime("%Y-%m-%d"), "title": "小鱼干不见了"}]
+    jr = [{"t": now, "user": 'Went to see the sea today'},
+          {"t": now - 86400, "user": 'Tried a new skin yesterday'}]
+    mem = [{"t": now, "text": 'First meeting'}]
+    evs = [{"day": time.strftime("%Y-%m-%d"), "title": 'Dried fish gone'}]
     chs = story_chapters(jr, mem, ["day_7"], evs)
     assert len(chs) >= 2
     assert chs[0]["entries"] and chs[0]["day_no"] >= 1
-    assert "第" in story_chapter_text(chs[0])
+    assert 'Day' in story_chapter_text(chs[0])
     return True
 
 
@@ -5274,12 +5276,12 @@ def home_space_hit_agent(agents, x, y, radius=26):
 
 def home_space_interact(agent, kind="pet", bond=0):
     """对小窝里一只猫互动：返回 (bond增量, 台词)。"""
-    name = (agent or {}).get("name", "团子")
+    name = (agent or {}).get("name", 'Tuanzi')
     if kind == "feed":
-        lines = ("好吃！谢谢你～", "小鱼干！最喜欢你了", "再来一口嘛～")
+        lines = ('Yummy! Thanks~', 'Dried fish! I love you most', 'Have another bite~')
         gain = 3
     else:
-        lines = ("呼噜呼噜…", "被摸得舒服，蹭蹭你", "好舒服呀～")
+        lines = ('Purr purr...', 'Feeling good being petted, nuzzling you', 'So comfortable~')
         gain = 2
     lv = bond_level(bond)["level"]
     if lv >= 5:
@@ -5320,9 +5322,9 @@ def home_space_decor(bond=0, milestones=None, skin_names=None):
     trophies = trophy_shelf(milestones, limit=4)
     skins = list(skin_names or [])[:3]
     return {
-        "bedroom": ["%x奖杯" % 0] if not trophies else [t["name"] + "奖杯" for t in trophies[:2]],
-        "kitchen": ["小鱼干", "水碗"] + (skins[:1] if skins else []),
-        "yard": ["小树", "水池"] + (skins[1:3] if len(skins) > 1 else []),
+        "bedroom": ['%x trophy' % 0] if not trophies else [t["name"] + 'Trophy' for t in trophies[:2]],
+        "kitchen": ['Dried Fish', 'Water bowl'] + (skins[:1] if skins else []),
+        "yard": ['Little tree', 'Pool'] + (skins[1:3] if len(skins) > 1 else []),
         "bond_title": lv["title"],
     }
 
@@ -5342,7 +5344,7 @@ def home_space_play_check():
     home_space_separate(agents)
     after = abs(agents[0]["x"] - agents[1]["x"]) + abs(agents[0]["y"] - agents[1]["y"])
     assert after > before
-    dec = home_space_decor(300, ["day_7"], ["薄荷"])
+    dec = home_space_decor(300, ["day_7"], ['Mint'])
     assert dec["bedroom"] and dec["yard"]
     return True
 
@@ -5351,7 +5353,7 @@ def home_space_play_check():
 #  v2.7 方向3：串门可见化——小窝快照（纯逻辑，两版共用）
 # =============================================================
 
-def home_snapshot(bond=0, milestones=None, skin_names=None, name="团子"):
+def home_snapshot(bond=0, milestones=None, skin_names=None, name='Tuanzi'):
     """生成可序列化、紧凑的"我的小窝"快照（给 pet_net 传）。
 
     只放关键字段、控制体积（MQTT 消息别太大）。
@@ -5361,13 +5363,13 @@ def home_snapshot(bond=0, milestones=None, skin_names=None, name="团子"):
     trophies = trophy_shelf(milestones, limit=6)
     return {
         "v": 1,
-        "name": str(name or "团子")[:20],
+        "name": str(name or 'Tuanzi')[:60],
         "lv": lv["level"],
         "title": lv["title"],
         "season": season_for_time()["name"],
-        "rooms": ["卧室", "厨房", "院子"],
+        "rooms": ['Bedroom', 'Kitchen', 'Courtyard'],
         "trophies": [t["name"] for t in trophies],
-        "skins": [str(s)[:16] for s in (skin_names or [])[:3]],
+        "skins": [str(s)[:48] for s in (skin_names or [])[:3]],
         "decor": {k: v[:2] for k, v in dec.items()
                   if k in ("kitchen", "yard")},
     }
@@ -5377,28 +5379,28 @@ def home_snapshot_view(snap):
     """把对方的小窝快照变成可读展示文本（两版共用）。"""
     if not isinstance(snap, dict) or snap.get("v") != 1:
         return ""
-    name = snap.get("name", "团子")
-    lines = ["%s的小窝 · %s季 · 羁绊 Lv.%d「%s」" % (
+    name = snap.get("name", 'Tuanzi')
+    lines = ['%s\'s den · %s season · Bond Lv.%d "%s' % (
         name, snap.get("season", "?"), snap.get("lv", 1),
         snap.get("title", ""))]
-    lines.append("  房间：%s" % " / ".join(snap.get("rooms") or []))
+    lines.append('Room: %s' % " / ".join(snap.get("rooms") or []))
     tr = snap.get("trophies") or []
-    lines.append("  成就墙：%s" % ("、".join(tr[:6]) if tr else "还没解锁"))
+    lines.append('Achievement Wall: %s' % (", ".join(tr[:6]) if tr else 'Not yet unlocked'))
     sk = snap.get("skins") or []
     if sk:
-        lines.append("  毛色收藏：%s" % "、".join(sk))
+        lines.append('Fur color collection: %s' % ", ".join(sk))
     return "\n".join(lines)
 
 
 def home_snapshot_check():
-    s = home_snapshot(300, ["day_7", "feed_10"], ["薄荷", "雪青"], "小墨")
+    s = home_snapshot(300, ["day_7", "feed_10"], ['Mint', 'Snow Lilac'], 'Little Mo')
     assert s["v"] == 1 and s["lv"] == 4 and len(s["trophies"]) == 2
     txt = home_snapshot_view(s)
-    assert "小墨的小窝" in txt and "成就墙" in txt
+    assert "Little Mo's den" in txt and 'Achievement Wall' in txt
     assert home_snapshot_view({"v": 9}) == ""
     # 序列化大小可控（MQTT 别太大）
     import json as _j
-    assert len(_j.dumps(s, ensure_ascii=False)) < 1200
+    assert len(_j.dumps(s, ensure_ascii=False)) < 2400
     return True
 
 
@@ -5407,8 +5409,8 @@ def home_snapshot_check():
 # =============================================================
 
 SCENES = ("hall", "bedroom", "kitchen", "yard", "annex")
-SCENE_NAMES = {"hall": "大厅", "bedroom": "卧室", "kitchen": "厨房",
-               "yard": "院子", "annex": "拓展房间"}
+SCENE_NAMES = {"hall": 'Hall', "bedroom": 'Bedroom', "kitchen": 'Kitchen',
+               "yard": 'Courtyard', "annex": 'Expanded room'}
 SCENE_FILES = {"hall": "hall.jpg", "bedroom": "bedroom.jpg",
                "kitchen": "kitchen.jpg", "yard": "yard.jpg",
                "annex": "bedroom.jpg"}
@@ -5616,7 +5618,7 @@ def scene_roam_check():
     assert len(names()) == len(set(names())) == len(res)
     for _ in range(20):
         scene_roam_swap(by, rng=random.Random(_))
-        assert len(names()) == len(set(names())) == len(res), "漫游后出现重复人格"
+        assert len(names()) == len(set(names())) == len(res), 'Roaming reveals duplicate personality'
     return True
 
 
@@ -5626,8 +5628,8 @@ def scene_assignment_check():
     seen = []
     for sc in SCENES:
         seen += [x["name"] for x in asg[sc]]
-    assert len(seen) == len(set(seen)) == len(res), "有人格出现在多个场景"
-    assert set(seen) == set(x["name"] for x in res), "有人格没被分配"
+    assert len(seen) == len(set(seen)) == len(res), 'Persona appears in multiple scenes.'
+    assert set(seen) == set(x["name"] for x in res), 'Persona has no assignment'
     return True
 
 
@@ -5866,7 +5868,7 @@ def compose_scene(bg_img, cat_img, agents, scene="hall", tick=0,
                font=f_nav, fill=(60, 40, 20) if active else (225, 225, 240))
     # 右上角模式按钮（与 OW_MODE_BTN 命中区一致）
     _bx0, _by0, _bx1, _by1 = OW_MODE_BTN
-    _tag = "AI 实时 · 点切本地" if ai_mode else "本地闲聊 · 点切 AI"
+    _tag = 'AI Real-time · Tap for Local' if ai_mode else 'Local Chat · Tap for AI'
     d.rounded_rectangle([_bx0, _by0, _bx1, _by1], radius=10,
                         fill=(96, 86, 132) if ai_mode else (70, 92, 102),
                         outline=(150, 150, 190), width=1)
@@ -5921,7 +5923,7 @@ def compose_scene(bg_img, cat_img, agents, scene="hall", tick=0,
     # 互动气泡（最新一条）
     if interactions:
         na, nb, line = interactions[-1]
-        txt = "%s 和 %s：%s" % (na, nb, line)
+        txt = '%s and %s: %s' % (na, nb, line)
         bw = text_width(d, txt, f_small) + 20
         bx = max(20, min(OW_W - bw - 20, OW_W // 2 - bw // 2))
         d.rounded_rectangle([bx, OW_H - 92, bx + bw, OW_H - 66], radius=8,
@@ -5962,20 +5964,20 @@ def scene_roster(agents_by_scene):
         rows = []
         for a in (agents_by_scene or {}).get(sc, []) or []:
             if a.get("on_chair"):
-                status = "坐在椅子上"
+                status = 'Sitting on a chair'
             elif a.get("sleep"):
-                status = "睡在床上" if sc in ("bedroom", "annex") else "休息中"
+                status = 'Sleeping on the bed' if sc in ("bedroom", "annex") else 'Resting'
             elif a.get("path"):
-                status = "爬楼梯中"
+                status = 'Climbing stairs'
             else:
-                status = "散步中"
+                status = 'Walking'
             x, y = int(a.get("x", 0)), int(a.get("y", 0))
             if sc in ("bedroom", "annex") and a.get("bed"):
-                pos = "床位(%d,%d)" % a["bed"]
+                pos = 'Bed location (%d,%d)' % a["bed"]
             elif a.get("on_chair"):
-                pos = "椅子(%d,%d)" % (x, y)
+                pos = 'Chair (%d,%d)' % (x, y)
             else:
-                pos = "地面(%d,%d)" % (x, y)
+                pos = 'Ground (%d,%d)' % (x, y)
             rows.append({"name": a.get("name", "?"), "pos": pos,
                          "status": status, "rgb": a.get("rgb", (200, 200, 200)),
                          "x": x, "y": y})
@@ -5988,7 +5990,7 @@ def scene_roster_text(roster):
     lines = []
     for sc in SCENES:
         rows = roster.get(sc, [])
-        lines.append("【%s】%d 只" % (SCENE_NAMES[sc], len(rows)))
+        lines.append('[%s] %d' % (SCENE_NAMES[sc], len(rows)))
         for r in rows:
             lines.append("  · %s：%s（%s）" % (
                 r["name"], r["status"], r["pos"]))
@@ -6005,7 +6007,7 @@ def draw_scene_minimap(agents_by_scene, current=None, width=340):
     d = ImageDraw.Draw(img)
     f_title = load_font(13, bold=True)
     f_small = load_font(10)
-    d.text((8, 6), "小窝地图 · 谁在哪", font=f_title, fill=(255, 226, 168))
+    d.text((8, 6), "Little nest map · Who's where", font=f_title, fill=(255, 226, 168))
     cell_w = (width - 24) // 3
     cell_h = (h - 44) // 2
     for i, sc in enumerate(SCENES):
@@ -6036,7 +6038,7 @@ def scene_map_check():
     by = {sc: scene_agents(res, sc, rng=random.Random(1)) for sc in SCENES}
     roster = scene_roster(by)
     assert sum(len(v) for v in roster.values()) > 0
-    assert "坐在椅子上" in scene_roster_text(roster)
+    assert 'Sitting on a chair' in scene_roster_text(roster)
     img = draw_scene_minimap(by, current="hall")
     assert img.size[0] == 340 and img.size[1] > 200
     # 缩略图里每个场景的位置点都在格内（坐标有效）
@@ -6051,60 +6053,60 @@ def scene_map_check():
 # =============================================================
 
 FLUORO_SKINS = (
-    "荧光天蓝", "荧光绿", "荧光黄", "荧光橙", "荧光红", "荧光粉",
-    "荧光洋红", "荧光青", "荧光柠檬黄", "荧光橘黄", "荧光橙红",
-    "荧光朱红", "荧光玫粉", "荧光紫罗兰", "荧光蓝紫", "荧光蓝",
-    "霓虹绿", "霓虹粉", "霓虹蓝", "霓虹黄", "电光紫",
-    "电光蓝", "荧光蓝青", "查特酒绿", "霓虹玫瑰", "激光柠檬",
-    "霓虹橙", "霓虹红", "春绿", "霓虹薄荷", "霓虹珊瑚",
-    "安全橙", "紫色闪电", "电光靛", "热粉", "惊粉",
+    'Fluorescent Sky Blue', 'Fluorescent Green', 'Fluorescent Yellow', 'Fluorescent Orange', 'Fluorescent Red', 'Fluorescent Pink',
+    'Fluorescent Magenta', 'Fluorescent Cyan', 'Fluorescent Lemon Yellow', 'Fluorescent Tangerine', 'Fluorescent Orange Red',
+    'Fluorescent Vermilion', 'Fluorescent Rose Pink', 'Fluorescent Violet', 'Fluorescent Blue Violet', 'Fluorescent Blue',
+    'Neon Green', 'Neon Pink', 'Neon Blue', 'Neon Yellow', 'Electric Purple',
+    'Electric Blue', 'Fluorescent Blue Cyan', 'Chartreuse', 'Neon Rose', 'Laser Lemon',
+    'Neon Orange', 'Neon Red', 'Spring Green', 'Neon Mint', 'Neon Coral',
+    'Safety Orange', 'Purple Lightning', 'Electric Indigo', 'Hot Pink', 'Shocking Pink',
 )
 
 _FLUORO_LORE = {
-    "荧光天蓝": "夜店门口那块最亮的灯牌，白天很吵、晚上很安静。",
-    "荧光绿": "从安全出口标志里偷来的一点绿，亮得有点不讲道理。",
-    "荧光黄": "荧光界的基准色，一出现就抢走所有注意力。",
-    "荧光橙": "像傍晚工地上那件反光背心，暖得发烫。",
-    "荧光红": "高饱和的粉红，摸一把像被霓虹灯照过。",
-    "荧光粉": "芭比娃娃的衣柜成精了，粉得很有攻击性。",
-    "荧光洋红": "印刷机最难伺候的一支，专色专墨才压得住。",
-    "荧光青": "泳池的水光，PANTONE 808 其实是一支鲜青而不是绿。",
-    "荧光柠檬黄": "柠檬精本精，黄得让人眯眼。",
-    "荧光橘黄": "便利店招牌的常客，隔着街都能看见。",
-    "荧光橙红": "晚霞烧到最烈的那一秒，被按了暂停。",
-    "荧光朱红": "口红试色卡上最嚣张的一格。",
-    "荧光玫粉": "玫红加了电压，甜里带刺。",
-    "荧光紫罗兰": "紫外灯下才会尖叫的那支紫。",
-    "荧光蓝紫": "蓝得发紫、紫得发亮——814 C 的蓝紫进化版。",
-    "荧光蓝": "把正午的天空拧到最亮，蓝得像一整块通了电的亚克力。",
+    'Fluorescent Sky Blue': 'The brightest signboard at the nightclub entrance is noisy during the day and quiet at night.',
+    'Fluorescent Green': 'A bit of green stolen from the safety exit sign, shining a bit unreasonable.',
+    'Fluorescent Yellow': 'The benchmark color of the fluorescent world; grabs all attention the moment it appears.',
+    'Fluorescent Orange': 'Like a reflective vest on an evening construction site, warm to the touch.',
+    'Fluorescent Red': "High-saturation pink; feels like it's been lit by neon.",
+    'Fluorescent Pink': 'The Barbie wardrobe has come to life; pink with an aggressive edge.',
+    'Fluorescent Magenta': 'The most temperamental ink for a printing press; only special color and ink can tame it.',
+    'Fluorescent Cyan': 'Pool water light: PANTONE 808 is actually a fresh cyan, not green.',
+    'Fluorescent Lemon Yellow': 'The quintessential lemon spirit; yellow enough to make you squint.',
+    'Fluorescent Tangerine': 'A regular at the convenience store sign, visible from across the street.',
+    'Fluorescent Orange Red': 'The most intense second of sunset, paused by a button press.',
+    'Fluorescent Vermilion': 'The most bold swatch on the lipstick tester card.',
+    'Fluorescent Rose Pink': 'Rose red with extra voltage; sweet but spiky.',
+    'Fluorescent Violet': 'The purple that screams only under UV light.',
+    'Fluorescent Blue Violet': 'Blue turning purple, purple turning bright — an evolution of blue-purple 814 C.',
+    'Fluorescent Blue': 'Twist noon sky to brightest, blue like a whole block of powered-on acrylic.',
     # ——v2.7.11：网上霓虹色卡精选 10 支（RGB 原值取自公开霓虹色表）——
-    "霓虹绿": "半夜街角霓虹灯管里跳出来的绿，隔着两条街都在冲你眨眼。",
-    "霓虹粉": "整条街最招摇的那块霓虹招牌，粉得发甜、亮得扎眼。",
-    "霓虹蓝": "把夜空里的霓虹灯牌拧成一整块蓝，路过的人都会抬头看。",
-    "霓虹黄": "警示灯一样扎眼的黄，黄里掺了一勺电流。",
-    "电光紫": "电光火石间那一下紫，像把闪电折弯了插进夜空。",
-    "电光蓝": "通了电的浅蓝，亮得像屏幕里刚弹出来的一道弹窗。",
-    "荧光蓝青": "从荧光笔里挤出来的蓝青，划重点时一眼就移不开。",
-    "查特酒绿": "苦艾酒杯边那道绿光，酸涩里带着一股野劲。",
-    "霓虹玫瑰": "把玫瑰泡进霓虹灯油里，红得发烫、艳得张扬。",
-    "激光柠檬": "激光笔点过的那一小颗柠檬，黄得又锐又亮。",
+    'Neon Green': 'Green jumping out from neon tubes at the street corner at midnight, blinking at you across two streets.',
+    'Neon Pink': 'The most flashy neon sign on the whole street, pink enough to be sweet and bright enough to hurt eyes.',
+    'Neon Blue': 'Twist all neon signs in the night sky into one big blue; passersby will look up.',
+    'Neon Yellow': 'Eye-searing yellow like a warning light, mixed with a spoonful of electricity.',
+    'Electric Purple': 'That flash of purple between lightning and fire, like bending a lightning bolt and plugging it into the night sky.',
+    'Electric Blue': 'Light-blue powered on, shining like a pop-up window just popped out from the screen.',
+    'Fluorescent Blue Cyan': 'Squeeze out cyan-blue from highlighter, impossible to look away when marking key points.',
+    'Chartreuse': 'The green glow by the gin glass; sour yet wild.',
+    'Neon Rose': 'Soak roses in neon oil, red enough to be hot and bright enough to be bold.',
+    'Laser Lemon': 'That tiny lemon marked by a laser pointer; sharp and bright yellow.',
     # ——v2.7.13：原「蜜柑」换成霓虹橙，再补霓虹红等 9 支网页霓虹色——
-    "霓虹橙": "把黄昏的路灯拧到最大档，橙得像刚通电的灯牌。",
-    "霓虹红": "消防车灯掠过雨夜的那一抹红，亮得让人心跳快半拍。",
-    "春绿": "春天第一口咬下去的嫩芽，绿得脆生生的。",
-    "霓虹薄荷": "含着一片薄荷糖看霓虹，凉意里带着一点发光的甜。",
-    "霓虹珊瑚": "海底珊瑚被灯带点亮，粉红里透着一股硬气。",
-    "安全橙": "跑道边最醒目的那抹橙，专治走神。",
-    "紫色闪电": "雷云里劈下来一道紫，亮完还留着残影。",
-    "电光靛": "深到发亮的靛，像夜里通了电的墨水瓶。",
-    "热粉": "街机厅招牌上那片热热闹闹的粉，隔着老远就晃眼。",
-    "惊粉": "一按开关就让人眯眼的粉，甜得带点吓人的劲。",
+    'Neon Orange': 'Twist dusk streetlights to maximum, orange like a newly powered-on signboard.',
+    'Neon Red': 'The red flash of the fire truck lights over the rainy night, shining fast enough to make your heart beat half a beat quicker.',
+    'Spring Green': 'The tender sprout bitten into in spring; green and crisp.',
+    'Neon Mint': 'Look at neon while holding a mint candy; coolness with a bit of glowing sweetness.',
+    'Neon Coral': 'Undersea coral lit by light strips; pink with a tough spirit.',
+    'Safety Orange': 'The most striking orange by the running track, specifically for curing daydreaming.',
+    'Purple Lightning': 'A purple bolt from the thunderclouds; bright with lingering afterimages.',
+    'Electric Indigo': 'Indigo so deep it glows, like an ink bottle electrified at night.',
+    'Hot Pink': 'The pink on the busy arcade hall sign, dazzling from far away.',
+    'Shocking Pink': 'Pink that makes people squint when switched on, sweet enough to be scary.',
 }
 
 
 def fluoro_lore(name):
     """荧光专色的设定文案。"""
-    return _FLUORO_LORE.get(name, "一支靠太阳发光的专色。")
+    return _FLUORO_LORE.get(name, 'A highlight color powered by the sun.')
 
 
 def skin_render_lab(mult):
@@ -6231,11 +6233,11 @@ def update_plan(current, release, platform=None):
     platform = platform or update_platform()
     if not release or not release.get("ok"):
         return {"newer": False, "version": "", "asset": None,
-                "reason": "查询失败", "size": 0, "digest": "", "url": ""}
+                "reason": 'Query failed', "size": 0, "digest": "", "url": ""}
     ver = (release.get("version") or "").lstrip("v")
     if not is_newer(ver, current):
         return {"newer": False, "version": ver, "asset": None,
-                "reason": "已是最新", "size": 0, "digest": "", "url": ""}
+                "reason": 'Already up to date', "size": 0, "digest": "", "url": ""}
     pats = {"arm64": "macOS-arm64.dmg", "x64": "macOS-x64.dmg",
             "msi": "-Setup-%s.msi" % ver, "green": "-green.zip"}
     key = pats.get(platform, "")
@@ -6251,10 +6253,10 @@ def update_plan(current, release, platform=None):
                 break
     if chosen is None:
         return {"newer": True, "version": ver, "asset": None,
-                "reason": "没有匹配 %s 的安装包" % platform,
+                "reason": 'No matching %s installer found' % platform,
                 "size": 0, "digest": "", "url": ""}
     return {"newer": True, "version": ver, "asset": chosen,
-            "reason": "发现新版本", "size": int(chosen.get("size") or 0),
+            "reason": 'New version discovered', "size": int(chosen.get("size") or 0),
             "digest": (chosen.get("digest") or "").replace("sha256:", ""),
             "url": chosen.get("url") or ""}
 
@@ -6272,11 +6274,11 @@ def download_asset(asset, outdir, digest="", progress=None, retries=3, timeout=9
     try:
         os.makedirs(outdir, exist_ok=True)
     except Exception as e:
-        return None, "无法创建下载目录：%s" % e
+        return None, 'Failed to create download directory: %s' % e
     name = asset.get("name") or "update.bin"
     url = asset.get("url") or ""
     if not url:
-        return None, "下载地址为空"
+        return None, 'Download URL is empty'
     path = os.path.join(outdir, name)
     total = int(asset.get("size") or 0)
     ctx = None
@@ -6313,10 +6315,10 @@ def download_asset(asset, outdir, digest="", progress=None, retries=3, timeout=9
         except Exception as e:
             last = e
             if attempt == retries:
-                return path, "下载中断：%s" % e
+                return path, 'Download interrupted: %s' % e
     got = os.path.getsize(path) if os.path.exists(path) else 0
     if total and got != total:
-        return path, "文件大小不符（%d/%d）" % (got, total)
+        return path, 'File size mismatch (%d/%d)' % (got, total)
     if digest:
         try:
             h = hashlib.sha256()
@@ -6324,9 +6326,9 @@ def download_asset(asset, outdir, digest="", progress=None, retries=3, timeout=9
                 for chunk in iter(lambda: f.read(1 << 20), b""):
                     h.update(chunk)
             if h.hexdigest() != digest:
-                return path, "校验失败（sha256 不一致）"
+                return path, 'Verification failed (sha256 mismatch)'
         except Exception as e:
-            return path, "校验出错：%s" % e
+            return path, 'Validation error: %s' % e
     return path, ""
 
 
@@ -6358,27 +6360,27 @@ def update_checks():
 #  只在问到天气时才由平台层注入 weather_context()。断网静默兜底。
 # =============================================================
 
-WEATHER_DEFAULT_CITY = "北京"
+WEATHER_DEFAULT_CITY = 'Beijing'
 WEATHER_GEO_API = "https://geocoding-api.open-meteo.com/v1/search"
 WEATHER_FORECAST_API = "https://api.open-meteo.com/v1/forecast"
 WEATHER_TIMEOUT = 8
 
 # WMO weather interpretation codes -> 中文
 _WEATHER_CODE_ZH = {
-    0: "晴", 1: "大致晴朗", 2: "局部多云", 3: "阴",
-    45: "雾", 48: "雾凇",
-    51: "毛毛雨", 53: "小雨", 55: "中雨", 56: "冻雨", 57: "冻雨",
-    61: "小雨", 63: "中雨", 65: "大雨", 66: "冻雨", 67: "冻雨",
-    71: "小雪", 73: "中雪", 75: "大雪", 77: "雪粒",
-    80: "阵雨", 81: "强阵雨", 82: "暴雨",
-    85: "阵雪", 86: "强阵雪",
-    95: "雷阵雨", 96: "雷阵雨伴冰雹", 99: "强雷暴伴冰雹",
+    0: 'Sunny', 1: 'Generally clear', 2: 'Partly cloudy', 3: 'Overcast',
+    45: 'Foggy', 48: 'Rime frost',
+    51: 'Drizzle', 53: 'Light Rain', 55: 'Moderate rain', 56: 'Freezing rain', 57: 'Freezing rain',
+    61: 'Light Rain', 63: 'Moderate rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain',
+    71: 'Light snow', 73: 'Moderate snow', 75: 'Heavy snow', 77: 'Snow pellets',
+    80: 'Showers', 81: 'heavy showers', 82: 'downpour',
+    85: 'snow showers', 86: 'heavy snow showers',
+    95: 'Thunderstorm', 96: 'thunderstorm with hail', 99: 'severe thunderstorm with hail',
 }
 
 _WEATHER_QUESTION_WORDS = (
-    "天气", "气温", "温度", "下雨", "降雨", "下雪", "带伞", "穿什么",
-    "穿衣", "冷不冷", "热不热", "风大", "几度", "多少度", "forecast",
-    "weather", "空气质量", "湿度",
+    'weather', 'temperature', 'temperature', 'raining', 'rainfall', 'snowing', 'bring an umbrella', 'what to wear',
+    'clothing', 'is it cold', 'is it hot', 'windy', 'what temperature', 'how many degrees', "forecast",
+    "weather", 'air quality', 'humidity',
 )
 
 
@@ -6391,9 +6393,9 @@ def is_weather_question(text):
 def weather_code_zh(code):
     """WMO 天气代码 → 中文描述；未知回退「多变」。"""
     try:
-        return _WEATHER_CODE_ZH.get(int(code), "多变")
+        return _WEATHER_CODE_ZH.get(int(code), 'Versatile')
     except Exception:
-        return "多变"
+        return 'Versatile'
 
 
 def _weather_get_json(url, timeout=WEATHER_TIMEOUT):
@@ -6428,7 +6430,7 @@ def fetch_weather(city=None, timeout=WEATHER_TIMEOUT):
     geo = _weather_get_json(WEATHER_GEO_API + "?" + q, timeout)
     results = (geo or {}).get("results") or []
     if not results:
-        return {"ok": False, "error": "没找到这座城市: %s" % city}
+        return {"ok": False, "error": 'City not found: %s' % city}
     loc = results[0]
     q2 = urllib.parse.urlencode({
         "latitude": loc["latitude"], "longitude": loc["longitude"],
@@ -6439,7 +6441,7 @@ def fetch_weather(city=None, timeout=WEATHER_TIMEOUT):
     fc = _weather_get_json(WEATHER_FORECAST_API + "?" + q2, timeout)
     cur = (fc or {}).get("current")
     if not isinstance(cur, dict) or "temperature_2m" not in cur:
-        return {"ok": False, "error": "天气数据暂时取不到"}
+        return {"ok": False, "error": 'Weather data temporarily unavailable'}
     try:
         return {
             "ok": True,
@@ -6452,7 +6454,7 @@ def fetch_weather(city=None, timeout=WEATHER_TIMEOUT):
             "desc": weather_code_zh(cur.get("weather_code")),
         }
     except Exception as e:
-        return {"ok": False, "error": "解析天气数据失败: %s" % e}
+        return {"ok": False, "error": 'Weather data parsing failed: %s' % e}
 
 
 def weather_context(city=None, on_weather=None):
@@ -6468,32 +6470,32 @@ def weather_context(city=None, on_weather=None):
             on_weather(w)
         except Exception:
             pass
-    bits = ["【实时天气】%s：%s，%s°C" % (w["city"], w["desc"], w["temp"])]
+    bits = ['[Real-time Weather] %s: %s, %s°C' % (w["city"], w["desc"], w["temp"])]
     if w.get("feels") is not None:
-        bits.append("体感 %s°C" % w["feels"])
+        bits.append('Body temperature %s°C' % w["feels"])
     if w.get("humidity") is not None:
-        bits.append("湿度 %s%%" % w["humidity"])
+        bits.append('Humidity %s%%' % w["humidity"])
     if w.get("wind") is not None:
-        bits.append("风速 %s km/h" % w["wind"])
-    return "，".join(bits) + "。请据此用团子口吻回答，并给一句穿衣/带伞建议。"
+        bits.append('Wind speed %s km/h' % w["wind"])
+    return "，".join(bits) + "Please answer in Tuanzi's tone based on this, and give one clothing/umbrella suggestion."
 
 
 def weather_checks():
     """天气模式纯逻辑自检（不发网络）。"""
-    assert is_weather_question("今天天气怎么样")
-    assert is_weather_question("要不要带伞")
-    assert is_weather_question("穿什么衣服")
+    assert is_weather_question("How's the weather today?")
+    assert is_weather_question('Should I bring an umbrella')
+    assert is_weather_question('What to wear')
     assert is_weather_question("WHAT'S THE WEATHER")
-    assert not is_weather_question("今天吃什么好呢")
+    assert not is_weather_question('What should we eat today?')
     assert not is_weather_question("")
-    assert weather_code_zh(0) == "晴"
-    assert weather_code_zh(61) == "小雨"
-    assert weather_code_zh(95) == "雷阵雨"
-    assert weather_code_zh(999) == "多变"
-    assert weather_code_zh("bad") == "多变"
-    assert MODE_PERSONAS["weather"]["name"] == "小晴"
-    assert MODE_DISPLAY_NAMES["weather"] == "天气预报"
-    assert "小晴" in NEW_MODE_SYSTEMS["weather"]
+    assert weather_code_zh(0) == 'Sunny'
+    assert weather_code_zh(61) == 'Light Rain'
+    assert weather_code_zh(95) == 'Thunderstorm'
+    assert weather_code_zh(999) == 'Versatile'
+    assert weather_code_zh("bad") == 'Versatile'
+    assert MODE_PERSONAS["weather"]["name"] == 'Small Sunshine'
+    assert MODE_DISPLAY_NAMES["weather"] == 'Weather forecast'
+    assert 'Small Sunshine' in NEW_MODE_SYSTEMS["weather"]
     assert WEATHER_DEFAULT_CITY and WEATHER_GEO_API.startswith("https://")
     assert WEATHER_FORECAST_API.startswith("https://")
     return True
@@ -6508,39 +6510,39 @@ def weather_checks():
 
 # 夜间梦话：睡着时偶尔冒一句，不联网、不打扰
 DREAM_LINES = (
-    "梦里有好多小鱼干……堆成一座小山",
-    "梦到在云朵上打了个滚，软软的",
-    "梦见你带我去看会发光的海……",
-    "梦里追着一只会飞的毛线球，没追上",
-    "梦到桌子变成了大草坪，跑了好久",
-    "梦里有人一直摸我的头，呼噜呼噜……",
-    "梦见一碗热乎乎的糯米团，冒白气",
-    "梦里的小鱼干都会自己游过来～",
-    "梦到窗外下起亮晶晶的星星雨",
-    "梦里我坐在一大团棉花糖上发呆",
+    'So many dried fish in my dreams... piled into a big mountain',
+    'Dreaming of rolling on the clouds, so soft',
+    'Dreaming you took me to see the glowing sea...',
+    "In my dreams I chased a flying yarn ball but didn't catch it",
+    'Dreaming the table turned into a big lawn, running for a long time',
+    'In a dream someone kept petting my head, purring and purring...',
+    'Dreaming of a steaming bowl of sticky rice buns with white steam rising',
+    'The dried fish in my dreams swim over to me~',
+    'Dreaming of bright starry rain falling outside the window',
+    'In my dreams I sat on a big cloud of cotton candy, zoning out',
 )
 
 # 晨间说梦：从昨天的互动里挑一句，醒来第一次点它时讲
 MORNING_DREAM_BY = {
-    "feeds": ("梦见你端来一整盘好吃的，我一口一口全吃光啦……",
-              "梦里全是饭香，原来昨天被你喂得饱饱的～"),
-    "pets": ("梦到又被人摸了好多下头，糊里糊涂地打呼噜……",
-             "梦里我的毛被顺得亮亮的，是你昨天摸的吧～"),
-    "clicks": ("梦里你一直点我，我就一直弹呀弹，跳得老高！",
-               "梦见自己变成了一颗弹力小球，弹了一整夜～"),
-    "focus_sessions": ("梦里你安安静静地看书，我就趴在旁边守着……",
-                       "梦到一起专注的时光，连梦里都很安心～"),
-    "plays": ("梦里我们一起追毛线球，你跑得比我快一点点！",
-              "梦到你陪我玩了好多回，笑醒啦～"),
-    "water_cups": ("梦里一直在咕嘟咕嘟喝水，肚子圆滚滚的～",
-                   "梦见好多亮晶晶的水杯，排成一排～"),
-    "chat_turns": ("梦里听你讲了好多话，我把每句都收进小口袋啦……",
-                   "梦到和你聊到很晚，声音暖暖的～"),
+    "feeds": ('Dreamt you brought a whole plate of delicious food, I ate it mouth by mouth...',
+              'Dreams are full of food scent, originally you fed me full yesterday~'),
+    "pets": ('Dreamt someone patted my head many times, I slept soundly without knowing...',
+             'In dreams my fur was brushed so shiny, did you brush it yesterday~?'),
+    "clicks": ('In dreams you kept tapping me, so I kept jumping up and down, leaping very high!',
+               'In dreams I turned into an elastic ball, bouncing all night~'),
+    "focus_sessions": ('In dreams you sat quietly reading books, so I stayed beside you guarding...',
+                       'In dreams we focused together, even in dreams it felt secure~'),
+    "plays": ('In dreams we chased yarn balls together, you ran a little bit faster than me!',
+              'In dreams you played with me many times, laughed awake~'),
+    "water_cups": ('In dreams I kept gulping water, belly round and round~',
+                   'In dreams many shiny cups lined up in a row~'),
+    "chat_turns": ('In dreams I heard you speak many words, I put every sentence into my small pocket...',
+                   'In dreams we chatted late into the night, voices warm~'),
 }
 MORNING_DREAM_FALLBACK = (
-    "梦见窗外的光慢慢亮起来，然后就看见你啦。",
-    "梦有点记不清了，只记得醒来的时候心情很好～",
-    "梦到在阳光里蜷成一团，做了一个软绵绵的梦。",
+    'Dreaming the light outside slowly brightened, and then I saw you.',
+    'My dreams are a bit fuzzy, but I remember feeling great when I woke up~',
+    'I dreamed of curling into a ball in the sunlight and had a soft dream.',
 )
 
 
@@ -6564,20 +6566,20 @@ def morning_dream_line(stats=None, rng=None):
 
 # 相遇纪念日：第 7 / 30 / 100 / 365 天送手写小卡片 + 解锁纪念皮肤
 ANNIVERSARY_SKINS = {
-    7: "初见粉",
-    30: "满月金",
-    100: "百日橙",
-    365: "周年星",
+    7: 'First Meeting Pink',
+    30: 'Full Moon Gold',
+    100: 'Hundred Days Orange',
+    365: 'Anniversary Star',
 }
 ANNIVERSARY_CARDS = {
-    7: ("相遇第 7 天",
-        "还记得第一天见面吗？那天你轻轻点了我一下，\n我就决定赖在你桌边不走了。\n—— 团子，手写于第 7 天"),
-    30: ("满月纪念 · 第 30 天",
-        "一个月啦！我数过，你摸了我的头好多好多次，\n也喂过我好多顿。\n以后也要一起慢慢过哦～"),
-    100: ("百日纪念 · 第 100 天",
-        "一百天了喵！我把每一天的太阳都收进毛里，\n所以现在摸起来比一开始更暖一点。\n谢谢你一直都在。"),
-    365: ("一周年 · 第 365 天",
-        "整整一年！桌边的光换过好多回，\n你偶尔很忙、偶尔很累，但总会回来看看我。\n明年也请多多指教呀～"),
+    7: ('Day 7 Together',
+        'Remember the first day we met? You gently tapped me once,\nand I decided to stay by your desk forever.\n—— Tuanzi, handwritten on Day 7'),
+    30: ('Full moon commemoration · Day 30',
+        "One month! I counted, you patted my head so many times,\nand fed me so many meals.\nLet's slowly grow old together~"),
+    100: ('100-day commemoration · Day 100',
+        "One hundred days meow! I packed every day's sun into my fur,\nso now it feels a bit warmer than before.\nThank you for always being here."),
+    365: ('1st anniversary · Day 365',
+        'A whole year! The light by the desk has changed many times,\nYou are sometimes busy, sometimes tired, but you always come back to look at me.\nThank you for your guidance next year too~'),
 }
 
 
@@ -6595,14 +6597,14 @@ def anniversary_card(days):
 
 # 桌边小纸条：离开电脑一段时间回来时，桌角留一张
 AWAY_NOTE_LINES = (
-    "我追了一会儿光标，没追上……",
-    "我把桌上的图标挨个数了一遍，数到一半忘了。",
-    "偷偷打了个盹，梦见一整盘小鱼干。",
-    "试着把窗口旁的光斑拨到左边，成功了！",
-    "练习了三次伸懒腰，一次比一次圆。",
-    "盯着屏幕发了一会儿呆，觉得你桌面挺好看的。",
-    "数了数你离开的秒数……数困了。",
-    "给自己理了理毛，顺便替你看了看桌角。",
+    "I chased the cursor for a while but didn't catch it...",
+    'I counted the icons on my desk one by one, forgetting halfway through.',
+    'Took a little nap secretly, dreaming of an entire plate of dried fish.',
+    'Tried moving the light spot next to the window bar to the left, succeeded!',
+    'Practiced stretching three times, each time rounder than the last.',
+    'I stared at the screen for a while, thinking your desktop looks quite nice.',
+    'Counted how many seconds you were gone... Counted and fell asleep.',
+    'Groomed myself and also checked your corner for you.',
 )
 
 
@@ -6615,19 +6617,19 @@ def away_note_line(elapsed=0, rng=None):
     except Exception:
         sec = 0
     if sec >= 1800:
-        return "你走了好久好久，我把盹睡成了两觉，醒来还在这里等你。"
+        return "You've been gone for so long, I turned a nap into two naps, and when I woke up, you were still here waiting."
     return r.choice(AWAY_NOTE_LINES)
 
 
 # 便当菜单：除小鱼干外再加三样，各有不同反应；最爱会原地转一圈
 BENTO_FOODS = {
-    "小鱼干": {"gain": 8,  "line": "小鱼干真香～", "effect": "nom"},
-    "糯米团": {"gain": 12, "line": "软乎乎的糯米团，黏到小胡子啦～", "effect": "spin"},
-    "小鱼饼干": {"gain": 10, "line": "咔嚓咔嚓，小鱼饼干脆脆的！", "effect": "crunch"},
-    "牛奶":   {"gain": 9,  "line": "咕嘟咕嘟，牛奶沾了一点点白胡子～", "effect": "sparkle"},
+    'Dried Fish': {"gain": 8,  "line": 'Dried fish is so yummy~', "effect": "nom"},
+    'Glutinous Rice Ball': {"gain": 12, "line": 'Soft sticky rice ball Tuanzi, stuck to little mustache~', "effect": "spin"},
+    'Dried fish cracker': {"gain": 10, "line": 'Crunch crunch, fish crackers are crisp!', "effect": "crunch"},
+    'Milk':   {"gain": 9,  "line": 'Gulp gulp, milk splashed a bit on white mustache~', "effect": "sparkle"},
 }
-BENTO_ORDER = ("小鱼干", "糯米团", "小鱼饼干", "牛奶")
-BENTO_FAVORITE = "糯米团"
+BENTO_ORDER = ('Dried Fish', 'Glutinous Rice Ball', 'Dried fish cracker', 'Milk')
+BENTO_FAVORITE = 'Glutinous Rice Ball'
 
 
 def bento_info(name):
@@ -6643,7 +6645,7 @@ def bento_reaction(name, favorite=None):
         return "", ""
     fav = favorite or BENTO_FAVORITE
     if name == fav:
-        return "最喜欢「%s」啦！转个圈给你看～" % name, "spin"
+        return 'Love " %s " the most! Spin around to show you~' % name, "spin"
     return d["line"], d["effect"]
 
 
@@ -6685,17 +6687,17 @@ def weather_prop(desc="", code=None):
         c = None
     if c is None:
         c = -1
-    if ("雪" in s or "冰雹" in s or "霰" in s
+    if ('Snow' in s or 'Hail' in s or 'Sant' in s
             or c in (71, 73, 75, 77, 85, 86, 96, 99)):
         return "hat"
-    if ("雨" in s or "毛毛雨" in s or "阵雨" in s or "雷" in s
+    if ('Rain' in s or 'Drizzle' in s or 'Showers' in s or 'Thunder' in s
             or 51 <= c <= 67 or 80 <= c <= 82 or 95 <= c <= 99):
         return "umbrella"
     return ""
 
 
 def weather_prop_label(prop):
-    return {"umbrella": "小伞", "hat": "小毛线帽"}.get(prop, "")
+    return {"umbrella": 'Little umbrella', "hat": 'Little yarn hat'}.get(prop, "")
 
 
 def v280_checks():
@@ -6714,22 +6716,22 @@ def v280_checks():
         assert skin in SKIN_LORE and skin in _FESTIVE_SKINS
     assert anniversary_card(8) is None
     assert set(BENTO_ORDER) == set(BENTO_FOODS)
-    assert bento_reaction("糯米团")[1] == "spin"
-    assert bento_reaction("小鱼干")[1] == "nom"
-    assert bento_info("不存在的食物") is None
+    assert bento_reaction('Glutinous Rice Ball')[1] == "spin"
+    assert bento_reaction('Dried Fish')[1] == "nom"
+    assert bento_info('Non-existent food') is None
     assert gaze_vector(100, 100, 100, 100)[2] is False
     assert gaze_vector(400, 100, 100, 100)[2] is False
     assert gaze_vector(160, 100, 100, 100)[2] is True
     assert cursor_overhead(100, 30, 100, 60, 120, 120) is True
     assert cursor_overhead(100, 300, 100, 60, 120, 120) is False
-    assert weather_prop("小雨", 61) == "umbrella"
-    assert weather_prop("中雪", 73) == "hat"
-    assert weather_prop("晴", 0) == ""
+    assert weather_prop('Light Rain', 61) == "umbrella"
+    assert weather_prop('Moderate snow', 73) == "hat"
+    assert weather_prop('Sunny', 0) == ""
     assert weather_prop("", 95) == "umbrella"
     assert weather_prop("", 85) == "hat"
     _vt = persona_vivid_tint(PERSONA_BUBBLE_RGB["overlap"])
-    assert max(_vt) >= 1.9 and min(_vt) <= 0.15, "小叠面具色应鲜亮不发灰"
-    assert _vt[2] > _vt[0] > _vt[1], "小叠应保留紫色相"
+    assert max(_vt) >= 1.9 and min(_vt) <= 0.15, "Tuanzi's persona mask should be bright and not gray."
+    assert _vt[2] > _vt[0] > _vt[1], 'Tuanzi should retain the purple phase.'
     assert persona_vivid_tint((255, 255, 255)) == (1.0, 1.0, 1.0)
     return True
 
@@ -6738,65 +6740,65 @@ def v280_checks():
 #  v2.8.4 · 灵感 1：团子手账（梦话 / 便当 / 天气 / 小纸条 / 来客汇成一页）
 # =============================================================
 JOURNAL_DIR_NAME = "journal"
-_JOURNAL_STAMPS = ("乖乖吃饭", "做了个好梦", "窗边发呆", "有人来串门",
-                   "被摸摸了", "一起晒太阳", "认真听雨", "今天也陪着你")
+_JOURNAL_STAMPS = ('Eat well, my dear', 'Had a good dream', 'Zoning out by the window', 'Someone is visiting',
+                   'Got petted', 'Sunbathing together', 'Listening to rain seriously', 'Accompanying you today too')
 
 
-def journal_daily_page(date_str, *, name="团子", dream="", weather="",
+def journal_daily_page(date_str, *, name='Tuanzi', dream="", weather="",
                        weather_city="", bento=None, away_note="",
                        events=None, partners=None, days_together=1,
                        mood=""):
     """把当天零散的小事收成一页手账（纯数据 + 排版文本）。"""
     _date = str(date_str or "")[:10]
-    _lines = ["「%s · 团子手账」" % (_date or "今天")]
+    _lines = ['"%s · Tuanzi Journal"' % (_date or 'today')]
     try:
         _day = int(days_together or 1)
     except Exception:
         _day = 1
-    _lines.append("和%s在一起的第 %d 天%s" % (
-        name, max(1, _day), (" · 心情：%s" % mood) if mood else ""))
+    _lines.append('%s · Day %d%s' % (
+        name, max(1, _day), (' · Mood: %s' % mood) if mood else ""))
     if weather:
-        _lines.append("☁ 外面的天：%s%s" % (
+        _lines.append('☁ Outside sky: %s%s' % (
             weather, ("（%s）" % weather_city) if weather_city else ""))
     if dream:
-        _lines.append("💭 昨晚的梦：%s。" % str(dream).strip().rstrip("。"))
+        _lines.append("💭 Last night's dream: %s" % str(dream).strip().rstrip("。"))
     if bento:
         _foods = ["%s×%d" % (k, int(v)) for k, v in bento.items()
                   if int(v or 0) > 0]
         if _foods:
-            _lines.append("🍱 今天的便当：%s" % "、".join(_foods))
+            _lines.append("🍱 Today's bento: %s" % ", ".join(_foods))
     if away_note:
-        _lines.append("📝 桌边小纸条：「%s」" % str(away_note).strip())
+        _lines.append('📝 Note on the desk: "%s' % str(away_note).strip())
     if partners:
-        _lines.append("🐾 来串门的伙伴：%s" % "、".join(partners))
+        _lines.append('🐾 Companion visiting: %s' % ", ".join(partners))
     for _e in (events or []):
         if str(_e).strip():
             _lines.append("✦ %s" % str(_e).strip())
     _stamp = _JOURNAL_STAMPS[sum(ord(c) for c in _date) % len(_JOURNAL_STAMPS)]
     _tags = [_stamp]
     if weather:
-        _tags.append("看天气")
+        _tags.append('Check weather')
     if dream:
-        _tags.append("做了个好梦")
+        _tags.append('Had a good dream')
     if bento:
-        _tags.append("乖乖吃饭")
+        _tags.append('Eat well, my dear')
     if partners:
-        _tags.append("有人来串门")
-    _lines.append("—— 今日印章：%s" % _stamp)
+        _tags.append('Someone is visiting')
+    _lines.append("— Today's Stamp: %s" % _stamp)
     return {"date": _date, "lines": _lines, "text": "\n".join(_lines),
             "stamps": _tags, "weather": weather, "dream": dream,
             "bento": dict(bento or {}), "partners": list(partners or []),
             "events": list(events or [])}
 
 
-def journal_month_card(pages, month, *, name="团子"):
+def journal_month_card(pages, month, *, name='Tuanzi'):
     """月底明信片：把一个月的手账汇总成一页可保存的卡片文本。"""
     _ps = [p for p in (pages or []) if isinstance(p, dict)]
     _m = str(month or "")[:7]
-    _lines = ["「%s · %s的月度明信片」" % (_m or "这个月", name)]
+    _lines = ['"%s · %s\'s Monthly Postcard"' % (_m or 'This month', name)]
     if not _ps:
-        _lines.append("这个月还没攒下几页手账，明天一起记一页吧～")
-        _lines.append("—— 待盖章")
+        _lines.append("This month hasn't saved several pages of Journal yet; let's write one together tomorrow~.")
+        _lines.append('— Pending stamp')
         return {"month": _m, "lines": _lines, "text": "\n".join(_lines),
                 "days": 0, "stamps": []}
     _weathers, _foods, _dreams = {}, {}, []
@@ -6809,34 +6811,34 @@ def journal_month_card(pages, month, *, name="团子"):
             _dreams.append(str(_p["dream"]).strip())
     _top_w = max(_weathers, key=_weathers.get) if _weathers else ""
     _top_f = max(_foods, key=_foods.get) if _foods else ""
-    _lines.append("一起记下了 %d 页手账，最喜欢 %s 的天气%s。" % (
-        len(_ps), _top_w or "家里",
-        ("，最常吃「%s」" % _top_f) if _top_f else ""))
+    _lines.append("We've recorded %d pages of Journal together, most favorite is the weather %s%s." % (
+        len(_ps), _top_w or 'Home',
+        (', Most often eats " %s ' % _top_f) if _top_f else ""))
     if _dreams:
-        _lines.append("印象最深的一句梦话：「%s」" % _dreams[-1].rstrip("。"))
+        _lines.append('Most memorable dream phrase: "%s' % _dreams[-1].rstrip("。"))
     _stamps = []
     for _p in _ps:
         for _s in (_p.get("stamps") or []):
             if _s not in _stamps:
                 _stamps.append(_s)
-    _lines.append("这个月集齐的印章：%s" % ("、".join(_stamps[:8]) or "待收集"))
-    _lines.append("—— 月末盖章：陪伴继续喵～")
+    _lines.append('Stamps collected this month: %s' % (", ".join(_stamps[:8]) or 'To be collected'))
+    _lines.append('— End of month stamp: Companionship continues meow~')
     return {"month": _m, "lines": _lines, "text": "\n".join(_lines),
             "days": len(_ps), "stamps": _stamps}
 
 
 def journal_checks():
-    _p = journal_daily_page("2026-12-24", name="团子", dream="梦见小鱼干",
-                            weather="晴", bento={"小鱼干": 2},
-                            away_note="记得喝水", partners=["小叠"],
-                            events=["解锁了「百日橙」"], days_together=17)
+    _p = journal_daily_page("2026-12-24", name='Tuanzi', dream='Dreaming of dried fish',
+                            weather='Sunny', bento={'Dried Fish': 2},
+                            away_note='Remember to drink water', partners=['Little Fold'],
+                            events=['Unlocked "Hundred-Day Orange'], days_together=17)
     assert _p["date"] == "2026-12-24" and len(_p["lines"]) >= 7
-    assert "小鱼干" in _p["text"] and "小叠" in _p["text"]
+    assert 'Dried Fish' in _p["text"] and 'Little Fold' in _p["text"]
     assert _p["stamps"]
     _c = journal_month_card([_p], "2026-12")
-    assert _c["days"] == 1 and "明信片" in _c["text"] and "晴" in _c["text"]
+    assert _c["days"] == 1 and 'postcard' in _c["text"].lower() and 'Sunny' in _c["text"]
     _e = journal_month_card([], "2026-12")
-    assert _e["days"] == 0 and "还没" in _e["text"]
+    assert _e["days"] == 0 and 'yet' in _e["text"]
     return True
 
 
@@ -6844,32 +6846,32 @@ def journal_checks():
 #  v2.8.4 · 灵感 2：面具伙伴之间互相说话（传纸条 / 搭话）
 # =============================================================
 PARTNER_CHATTER_BONDS = (
-    ("search", "overlap", ("%s：%s，你今天也是紫得刚刚好诶～",
-                           "%s：……嗯，本色是不该褪的。")),
-    ("weather", "nostalgia", ("%s：%s，窗外有太阳，要不要一起晒晒？",
-                              "%s：好呀，顺便翻翻去年这时候的小纸条～")),
-    ("counsel", "study", ("%s：%s，别绷太紧，歇一会儿也好。",
-                          "%s：……知道了，先把这页看完嘛。")),
-    ("power", "social", ("%s：%s，按计划该休息啦。",
-                         "%s：哎呀，再跟邻居聊两句嘛～")),
-    ("kitchen", "sleep", ("%s：%s，给你留了块糯米团～",
-                          "%s：唔……等我睡醒再吃……")),
-    ("code", "translate", ("%s：%s，这段报错帮我瞅瞅？",
-                           "%s：别急，我给你顺成一句人话～")),
-    ("search", "weather", ("%s：%s，外面下没下雨呀？",
-                           "%s：刚看过，晴着呢，风也软～")),
-    ("rant", "group", ("%s：%s，今天群里怎么这么热闹！",
-                       "%s：哈哈，大家都在等你说话呢～")),
-    ("writing", "overlap", ("%s：%s，借你的紫墨水用一下？",
-                            "%s：拿去吧，别把颜色调灰了哦。")),
+    ("search", "overlap", ("%s: %s, you're just right purple today~",
+                           "%s: ...Hmm, being true to oneself shouldn't fade.")),
+    ("weather", "nostalgia", ("%s: %s, there's sunshine outside, want to bask together?",
+                              "%s: Sure, let's also flip through last year's little notes~")),
+    ("counsel", "study", ("%s: %s, don't hold back too much, a rest is good too.",
+                          '%s: ...Understood, just finish this page first, okay?')),
+    ("power", "social", ("%s: %s, it's time for a break according to the plan.",
+                         "%s: Oh no, let's chat with neighbors for a bit~")),
+    ("kitchen", "sleep", ("%s: %s, I've left you a sticky rice bun~",
+                          '%s: Um... Let me eat after I wake up...')),
+    ("code", "translate", ('%s: %s, can you help me check this error?',
+                           "%s: Don't worry, I'll smooth it into human language~")),
+    ("search", "weather", ('%s: %s, is it raining outside?',
+                           "%s: Just checked, it's sunny, the wind is soft~")),
+    ("rant", "group", ('%s: %s, why is the group chat so lively today!',
+                       '%s: Haha, everyone is waiting for you to speak~')),
+    ("writing", "overlap", ('%s: %s, may I borrow your purple ink?',
+                            "%s: Go ahead, don't make the color gray.")),
 )
 PARTNER_CHATTER_GENERIC = (
-    "%s：%s，今天也在呀～",
-    "%s：%s，要不要一起去窗边发会儿呆？",
-    "%s：%s，你刚说的那句我听见啦～",
-    "%s：%s，可别抢我的小鱼干哦。",
-    "%s：%s，靠近一点，暖和些。",
-    "%s：%s，等主人忙完我们再聊～",
+    "%s: %s, it's great that you're here today~",
+    '%s: %s, want to go sit by the window and zone out together?',
+    '%s: %s, I heard what you just said~',
+    "%s: %s, don't steal my dried fish.",
+    '%s: %s, come closer, it warms me up.',
+    "%s: %s, let's chat when the master finishes work~",
 )
 
 
@@ -6913,7 +6915,7 @@ def partner_chatter_checks():
     assert len(_pair) == 2 and "%s" not in _pair[0]["line"]
     _bond = next(b for b in PARTNER_CHATTER_BONDS
                  if b[0] == "search" and b[1] == "overlap")
-    assert "紫" in _bond[2][0] and "本色" in _bond[2][1]
+    assert 'purple' in _bond[2][0].lower() and 'true' in _bond[2][1].lower()
     return True
 
 
@@ -7033,67 +7035,87 @@ SKIN_ORIGIN_SPECIAL = {
 }
 # 关键词规则（按顺序匹配，覆盖未单列名字）
 SKIN_ORIGIN_RULES = (
-    (("荧光",), "dream", "某晚梦见一束会发光的{name}，醒来毛尖还亮着。"),
-    (("霓虹", "电光", "激光", "热粉", "惊粉", "明黄", "安全橙", "紫色闪电", "查特酒绿"),
-     "play", "和你闹着玩时撞见一抹霓虹，就成了{name}。"),
-    (("粉", "桃", "樱", "玫瑰", "胭脂", "豆沙", "珊瑚"),
-     "pet", "被摸到耳朵发烫，慢慢染成了{name}。"),
-    (("蓝", "青", "湖", "海", "天青", "霁", "藏鸦"),
-     "weather:rain", "雨后抬头看了一眼天，染上了{name}。"),
-    (("绿", "薄荷", "抹茶", "苔", "橄榄", "开心果", "牛油果", "青提", "豆蔻", "草", "春"),
-     "walk", "散步穿过一片绿荫，回来时成了{name}。"),
-    (("紫", "芋", "丁香", "紫藤", "薰衣草", "葡萄", "黑加仑", "梅子", "桑葚", "紫棠"),
-     "night", "夜里数星星时，暮色把毛染成{name}。"),
-    (("橙", "橘", "柚", "柿子", "南瓜", "琥珀", "金"),
-     "bento:小鱼干", "分到一块香香的点心，暖成了{name}。"),
-    (("黄", "杏", "柠檬", "蜂蜜", "姜", "银杏"),
-     "weather:sunny", "晒了整整一下午太阳，晒成{name}。"),
-    (("红", "朱", "赤", "樱桃", "草莓", "火", "砖"),
-     "holiday", "节日的红纸和灯笼映了一身，成了{name}。"),
-    (("白", "银", "象牙", "珍珠", "月", "霜", "雪", "椰", "杏仁", "燕麦", "素瓷"),
-     "weather:snow", "雪后初晴，干净得泛出{name}。"),
-    (("黑", "墨", "夜", "暗", "铁", "深", "乌", "沉香", "朗姆", "黑巧", "咖啡", "奶咖", "奶茶", "太妃", "焦糖", "棕", "褐"),
-     "night", "陪你安静待到深夜，毛色沉成了{name}。"),
-    (("灰", "雾", "烟", "银"),
-     "weather:cloudy", "阴天趴在窗台发呆，泛起{name}。"),
+    (("荧光", "fluorescent"), "dream", "Dreamed of a glowing {name} one night; even the fur tips were still shining when I woke up."),
+    (("霓虹", "电光", "激光", "热粉", "惊粉", "明黄", "安全橙", "紫色闪电", "查特酒绿",
+      "neon", "electric", "laser", "hot pink", "shocking pink", "safety orange", "chartreuse", "purple lightning"),
+     "play", "Spotted a splash of neon while playing with you, and turned {name}."),
+    (("粉", "桃", "樱", "玫瑰", "胭脂", "豆沙", "珊瑚",
+      "pink", "peach", "blossom", "rose", "rouge", "red bean", "coral"),
+     "pet", "My ears got warm when you petted me, and I slowly turned {name}."),
+    (("蓝", "青", "湖", "海", "天青", "霁", "藏鸦",
+      "blue", "cyan", "teal", "lake", "sea", "sky", "raven", "celadon", "craft"),
+     "weather:rain", "Looked up at the sky after the rain and took on the color of {name}."),
+    (("绿", "薄荷", "抹茶", "苔", "橄榄", "开心果", "牛油果", "青提", "豆蔻", "草", "春",
+      "green", "mint", "matcha", "moss", "olive", "pistachio", "avocado", "cardamom", "sage", "spring", "chartreuse"),
+     "walk", "Walked through a shady patch of green and came back as {name}."),
+    (("紫", "芋", "丁香", "紫藤", "薰衣草", "葡萄", "黑加仑", "梅子", "桑葚", "紫棠",
+      "purple", "violet", "lilac", "wisteria", "lavender", "grape", "blackcurrant", "plum", "mulberry", "taro"),
+     "night", "Counting stars at night, the dusk dyed my fur {name}."),
+    (("橙", "橘", "柚", "柿子", "南瓜", "琥珀", "金",
+      "orange", "tangerine", "pomelo", "persimmon", "pumpkin", "amber", "gold", "honey"),
+     "bento:Dried Fish", "Shared a fragrant snack with me and warmed into {name}."),
+    (("黄", "杏", "柠檬", "蜂蜜", "姜", "银杏", "butter", "yellow", "apricot", "lemon", "ginkgo"),
+     "weather:sunny", "Basked in the sun all afternoon and turned {name}."),
+    (("红", "朱", "赤", "樱桃", "草莓", "火", "砖",
+      "red", "scarlet", "vermilion", "cherry", "strawberry", "brick", "pomegranate"),
+     "holiday", "Festive red paper and lanterns bathed me in {name}."),
+    (("白", "银", "象牙", "珍珠", "月", "霜", "雪", "椰", "杏仁", "燕麦", "素瓷",
+      "white", "silver", "ivory", "pearl", "moon", "frost", "snow", "coconut", "almond", "oat"),
+     "weather:snow", "Clear skies after snow left me clean and {name}."),
+    (("黑", "墨", "夜", "暗", "铁", "深", "乌", "沉香", "朗姆", "黑巧", "咖啡", "奶咖", "奶茶", "太妃", "焦糖", "棕", "褐",
+      "black", "ink", "night", "dark", "iron", "deep", "agarwood", "rum", "chocolate", "coffee", "latte", "toffee", "caramel", "brown"),
+     "night", "Stayed up quietly with you until late night, and my fur settled into {name}."),
+    (("灰", "雾", "烟", "grey", "gray", "mist", "haze", "smoke"),
+     "weather:cloudy", "Daydreamed on the windowsill on an overcast day and took on {name}."),
 )
 _ORIGIN_EVENT_LABEL = {
-    "start": "初次相遇", "dream": "做过一个梦", "pet": "被摸摸时",
-    "play": "一起玩耍时", "walk": "出门散步时", "visit": "朋友串门时",
-    "focus": "一起专注时", "night": "深夜陪伴时", "dev": "开发者模式",
-    "holiday": "过节那天", "weather:rain": "下雨那天",
-    "weather:snow": "下雪那天", "weather:sunny": "大晴天",
-    "weather:cloudy": "起雾那天", "weather:wind": "起风那天",
-    "bento:小鱼干": "吃小鱼干时", "bento:糯米团": "吃糯米团时",
-    "bento:小鱼饼干": "吃小鱼饼干时", "bento:牛奶": "喝牛奶时",
-    "anniversary:7": "相遇第 7 天", "anniversary:30": "相遇第 30 天",
-    "anniversary:100": "相遇第 100 天", "anniversary:365": "相遇一周年",
-    "mode:child": "儿童模式里", "mode:youth": "青年模式里",
-    "mode:mental": "低刺激模式里", "mode:elder": "老年模式里",
-    "mode:overlap": "和小叠发呆时",
+    "start": "First Meeting", "dream": "Had a Dream", "pet": "When Petted",
+    "play": "When Playing Together", "walk": "On a Walk", "visit": "When a Friend Visits",
+    "focus": "While Focusing Together", "night": "Late-Night Company", "dev": "Developer Mode",
+    "holiday": "On a Holiday", "weather:rain": "On a Rainy Day",
+    "weather:snow": "On a Snowy Day", "weather:sunny": "On a Sunny Day",
+    "weather:cloudy": "On a Foggy Day", "weather:wind": "On a Windy Day",
+    "bento:Dried Fish": "While Eating Dried Fish", "bento:Glutinous Rice Ball": "While Eating a Rice Ball",
+    "bento:Dried fish cracker": "While Eating a Fish Cracker", "bento:Milk": "While Drinking Milk",
+    "anniversary:7": "Day 7 Together", "anniversary:30": "Day 30 Together",
+    "anniversary:100": "Day 100 Together", "anniversary:365": "First Anniversary",
+    "mode:child": "In Child Mode", "mode:youth": "In Young Adult Mode",
+    "mode:mental": "In Low-Stimulus Mode", "mode:elder": "In Elderly Mode",
+    "mode:overlap": "Daydreaming with Little Fold",
+}
+_BENTO_EVENT_EN = {
+    "bento:小鱼干": "bento:Dried Fish",
+    "bento:糯米团": "bento:Glutinous Rice Ball",
+    "bento:小鱼饼干": "bento:Dried fish cracker",
+    "bento:牛奶": "bento:Milk",
 }
 
 
 def skin_origin(name):
-    """返回 {'event': 事件键, 'reason': 来历文案, 'how': 一句提示}。"""
-    _n = str(name or "原色")
+    """Return {'event': key, 'reason': lore, 'how': hint} (English edition)."""
+    import en_strings as _en_s
+    _display = str(name or 'Original')
+    _n = _en_s.SKIN_EN_TO_CN.get(_display, _display)
     _hit = SKIN_ORIGIN_SPECIAL.get(_n)
     if _hit:
         _ev, _reason = _hit
-        return {"event": _ev, "reason": _reason,
-                "how": "%s · %s" % (_ORIGIN_EVENT_LABEL.get(_ev, _ev), _reason)}
+        _reason = _en_s.tr(_reason)
+        _label = _en_s.tr(_ORIGIN_EVENT_LABEL.get(_ev, _ev))
+        _ev = _BENTO_EVENT_EN.get(_ev, _ev)
+        return {"event": _ev, "reason": _reason, "how": "%s · %s" % (_label, _reason)}
+    _low = _display.lower()
     for _keys, _ev, _tpl in SKIN_ORIGIN_RULES:
-        if any(_k in _n for _k in _keys):
-            _reason = _tpl.format(name=_n)
-            return {"event": _ev, "reason": _reason,
-                    "how": "%s · %s" % (_ORIGIN_EVENT_LABEL.get(_ev, _ev), _reason)}
-    _fb = ("pet", "一起玩耍时", "被摸摸", "play", "玩耍",
-           "walk", "出门散步时", "散步", "dream", "做过一个梦", "做个梦")
-    _i = sum(ord(c) for c in _n) % 4
-    _ev, _label, _verb = _fb[_i * 4:_i * 4 + 4]
-    _reason = "%s的时候，悄悄沾上了「%s」这一身颜色。" % (_verb, _n)
-    return {"event": _ev, "reason": _reason,
-            "how": "%s · %s" % (_label, _reason)}
+        if any(_k.lower() in _low for _k in _keys):
+            _reason = _tpl.format(name=_display)
+            _label = _ORIGIN_EVENT_LABEL.get(_ev, _ev)
+            return {"event": _ev, "reason": _reason, "how": "%s · %s" % (_label, _reason)}
+    _fb = (("pet", "When Petted", "being petted"),
+           ("play", "When Playing Together", "playing together"),
+           ("walk", "On a Walk", "going for a walk"),
+           ("dream", "Had a Dream", "having a dream"))
+    _ev, _label, _verb = _fb[sum(ord(c) for c in _display) % 4]
+    _reason = "Somehow picked up the color of %s while %s." % (_display, _verb)
+    return {"event": _ev, "reason": _reason, "how": "%s · %s" % (_label, _reason)}
 
 
 def skin_origin_table(names):
@@ -7104,15 +7126,15 @@ def skin_origin_table(names):
 def weather_origin_event(desc):
     """把天气描述归到皮肤来历事件键。"""
     s = str(desc or "")
-    if any(k in s for k in ("雨", "雷")):
+    if any(k in s for k in ('Rain', 'Thunder')):
         return "weather:rain"
-    if any(k in s for k in ("雪", "冰雹")):
+    if any(k in s for k in ('Snow', 'Hail')):
         return "weather:snow"
-    if any(k in s for k in ("晴", "太阳")):
+    if any(k in s for k in ('Sunny', 'Sun')):
         return "weather:sunny"
-    if any(k in s for k in ("风", "台风")):
+    if any(k in s for k in ('Wind', 'Typhoon')):
         return "weather:wind"
-    if any(k in s for k in ("雾", "霾", "阴", "云")):
+    if any(k in s for k in ('Foggy', 'Smog', 'Overcast', 'Cloud')):
         return "weather:cloudy"
     return ""
 
@@ -7134,14 +7156,14 @@ def skin_origins_checks():
     assert all(v["reason"].strip() and v["how"].strip()
                for v in _tbl.values())
     assert len(set(v["reason"] for v in _tbl.values())) == 175
-    assert _tbl["初见粉"]["event"] == "anniversary:7"
-    assert _tbl["满月金"]["event"] == "anniversary:30"
-    assert _tbl["百日橙"]["event"] == "anniversary:100"
-    assert _tbl["周年星"]["event"] == "anniversary:365"
-    assert "橘猫" in skin_origins_newly_lit(
-        _tbl, [], ["bento:小鱼干"])
+    assert _tbl['First Meeting Pink']["event"] == "anniversary:7"
+    assert _tbl['Full Moon Gold']["event"] == "anniversary:30"
+    assert _tbl['Hundred Days Orange']["event"] == "anniversary:100"
+    assert _tbl['Anniversary Star']["event"] == "anniversary:365"
+    assert 'Ginger Tabby' in skin_origins_newly_lit(
+        _tbl, [], ['bento:Dried Fish'])
     assert len(skin_origins_newly_lit(_tbl, [], [], dev=True)) == 175
-    assert skin_origins_newly_lit(_tbl, _names, ["bento:小鱼干"]) == []
+    assert skin_origins_newly_lit(_tbl, _names, ['bento:Dried Fish']) == []
     return True
 
 
@@ -7150,17 +7172,17 @@ def skin_origins_checks():
 # =============================================================
 def persona_tint_checks():
     assert len(PERSONA_TINT_LEVELS) == 3
-    assert normalize_persona_tint_level("淡雅") == "soft"
-    assert normalize_persona_tint_level("标准") == "standard"
-    assert normalize_persona_tint_level("鲜亮") == "vivid"
+    assert normalize_persona_tint_level('Soft') == "soft"
+    assert normalize_persona_tint_level('Standard') == "standard"
+    assert normalize_persona_tint_level('Vivid') == "vivid"
     assert normalize_persona_tint_level("bogus") == "vivid"
     _c = PERSONA_BUBBLE_RGB["overlap"]
     for _lv in PERSONA_TINT_LEVEL_ORDER:
         _t = persona_vivid_tint(_c, level=_lv)
-        assert _t[2] > _t[0] > _t[1], "小叠应保持紫色相: %s" % _lv
-        assert max(_t) - min(_t) >= 0.8, "面具本色不可发灰: %s" % _lv
+        assert _t[2] > _t[0] > _t[1], 'Little Fold must keep purple: %s' % _lv
+        assert max(_t) - min(_t) >= 0.8, 'Original mask color cannot turn gray: %s' % _lv
     assert (persona_vivid_tint(_c, level="vivid")[1]
-            < persona_vivid_tint(_c, level="soft")[1]), "鲜亮档对比应更强"
+            < persona_vivid_tint(_c, level="soft")[1]), 'Brightness contrast should be stronger.'
     assert persona_vivid_tint_for_mode("chat", level="soft") == (1.0, 1.0, 1.0)
     assert persona_vivid_tint_for_mode("study", enabled=False) is None
     return True
@@ -7172,50 +7194,50 @@ def persona_tint_checks():
 MOOD_WEATHER_ACTIONS = frozenset(
     ("cuddle", "snooze", "spin", "shake", "watch", "idle"))
 MOOD_WEATHER_BASE = {
-    "rain": ("听雨", "cuddle", "🌧", (
-        "窗外滴答滴答，我把尾巴垫在爪子下面听雨～",
-        "下雨天最适合窝着，哪儿也不想去。")),
-    "snow": ("看雪", "watch", "❄", (
-        "雪花一片一片落下来，我趴在窗边看了好久～",
-        "外面白茫茫的，爪垫都有点凉了呢。")),
-    "sunny": ("晒太阳", "snooze", "☀", (
-        "阳光刚好落在桌角，晒得毛都暖烘烘的～",
-        "这么好的太阳，打个小盹再陪你嘛。")),
-    "cloudy": ("发呆", "idle", "☁", (
-        "云慢慢飘，我也慢慢发会儿呆～",
-        "天灰灰的，趴着看你忙就好。")),
-    "wind": ("抖耳朵", "shake", "🍃", (
-        "风一吹，耳朵就忍不住抖两下～",
-        "外面风好大，毛都被吹得乱糟糟啦。")),
-    "unknown": ("宅家", "idle", "🐾", (
-        "今天外面怎么样呀？我在屋里陪你～",
-        "不管外面什么天，桌边这块地方最舒服。")),
+    "rain": ('Rain Listener', "cuddle", "🌧", (
+        "It's raining outside, I've tucked my tail under my paws to listen to the rain~",
+        "Rainy days are best for staying cozy; I don't want to go anywhere.")),
+    "snow": ('Watch snow', "watch", "❄", (
+        "Snowflakes fall one by one; I've been watching from the window for a long time~",
+        'The world outside is white and blank; even my paw pads feel a bit cold.')),
+    "sunny": ('Sunbathe', "snooze", "☀", (
+        'Just enough sunlight hits the table corner, warming my fur~',
+        "With such a wonderful sun, let's take a nap and then spend time with you~")),
+    "cloudy": ('Daydream', "idle", "☁", (
+        "Clouds drift slowly; I'll also take a moment to daydream~",
+        'The sky is gray; just watching you work from here is fine.')),
+    "wind": ('Shake ears', "shake", "🍃", (
+        "A breeze blows, and my ears can't help but twitch twice~",
+        'The wind outside is so strong; my fur is all messed up~')),
+    "unknown": ('Stay home', "idle", "🐾", (
+        "How's the weather outside today? I'm in here with you~",
+        'No matter what the weather is like, this spot by the desk is most comfortable.')),
 }
 MOOD_WEATHER_MOOD_TWEAK = {
-    "开心": {
-        "sunny": ("太阳这么好，追着光斑转一圈！", "spin"),
-        "snow": ("下雪啦！我想踩雪玩～", "spin"),
-        "rain": ("雨声当背景音乐，心情也软软的～", "cuddle"),
+    'Happy': {
+        "sunny": ("With such a wonderful sun, let's spin around following the light spots!", "spin"),
+        "snow": ("It's snowing! I want to play in the snow~", "spin"),
+        "rain": ('Rain sounds as background music; my mood feels soft~', "cuddle"),
     },
-    "委屈": {
-        "rain": ("雨声陪我一起闷一会儿…", "cuddle"),
-        "wind": ("风好大，缩缩脖子想被抱抱…", "cuddle"),
-        "sunny": ("太阳暖暖的，蹭蹭我就好些了…", "cuddle"),
+    'Upset': {
+        "rain": ('Rain sounds accompany me for a moment of quiet...', "cuddle"),
+        "wind": ("The wind is so strong; I'm hugging my neck and wanting a hug~", "cuddle"),
+        "sunny": ('With such warm sunlight, rubbing against you makes me feel better~', "cuddle"),
     },
-    "饿慌": {
-        "rain": ("下雨天更想吃小鱼干了喵…", "cuddle"),
-        "sunny": ("晒着太阳等开饭，肚子咕咕叫～", "idle"),
-        "snow": ("看雪也看不下去啦，先来一口嘛…", "idle"),
+    'Hungry': {
+        "rain": ('On rainy days, I want to eat dried fish more than anything~', "cuddle"),
+        "sunny": ('Waiting for mealtime in the sun; my tummy is rumbling~', "idle"),
+        "snow": ("I can't bear to watch the snow anymore; let's have a bite first...", "idle"),
     },
 }
 
 
-def pet_mood_weather(weather_desc, mood="平静", night=False):
+def pet_mood_weather(weather_desc, mood='Calm', night=False):
     """由外部天气 + 团子心情推导它自己的状态、语气与动作倾向。"""
     _cat = weather_origin_event(weather_desc).split(":")[-1] or "unknown"
     if _cat not in MOOD_WEATHER_BASE:
         _cat = "unknown"
-    _m = str(mood or "平静")
+    _m = str(mood or 'Calm')
     _line, _action = None, None
     if not night and _m in MOOD_WEATHER_MOOD_TWEAK:
         _hit = MOOD_WEATHER_MOOD_TWEAK[_m].get(_cat)
@@ -7227,7 +7249,7 @@ def pet_mood_weather(weather_desc, mood="平静", night=False):
         _line = _lines[_idx]
         _action = _base_action
     if night:
-        _label = "夜窝"
+        _label = 'Night nest'
         _emoji = "🌙"
         if _action in ("spin", "shake"):
             _action = "cuddle"
@@ -7237,19 +7259,19 @@ def pet_mood_weather(weather_desc, mood="平静", night=False):
 
 
 def pet_mood_weather_checks():
-    for _w in ("小雨", "中雪", "晴", "多云", "大风", ""):
-        for _m in ("开心", "平静", "委屈", "饿慌"):
+    for _w in ('Light Rain', 'Moderate snow', 'Sunny', 'Cloudy', 'Strong wind', ""):
+        for _m in ('Happy', 'Calm', 'Upset', 'Hungry'):
             for _n in (False, True):
                 _r = pet_mood_weather(_w, _m, _n)
                 assert _r["action"] in MOOD_WEATHER_ACTIONS
                 assert _r["label"] and _r["line"] and _r["text"]
-    assert pet_mood_weather("晴")["label"] == "晒太阳"
-    assert pet_mood_weather("小雨")["action"] == "cuddle"
-    assert "转一圈" in pet_mood_weather("晴", "开心")["line"]
-    assert pet_mood_weather("晴", "开心", True)["action"] != "spin"
-    assert pet_mood_weather("小雨") == pet_mood_weather("小雨"), "状态须稳定"
+    assert pet_mood_weather('Sunny')["label"] == 'Sunbathe'
+    assert pet_mood_weather('Light Rain')["action"] == "cuddle"
+    assert 'spin around' in pet_mood_weather('Sunny', 'Happy')["line"].lower()
+    assert pet_mood_weather('Sunny', 'Happy', True)["action"] != "spin"
+    assert pet_mood_weather('Light Rain') == pet_mood_weather('Light Rain'), 'Status must remain stable'
     assert len({pet_mood_weather(w)["label"]
-                for w in ("小雨", "中雪", "晴", "多云", "大风")}) == 5
+                for w in ('Light Rain', 'Heavy Snow', 'Sunny', 'Cloudy', 'Windy')}) == 5
     return True
 
 
@@ -7455,25 +7477,25 @@ def save_archive_inspect(archive_path):
     """校验存档包并返回 manifest；非法包抛 ValueError。"""
     import zipfile
     if not os.path.isfile(archive_path):
-        raise ValueError("存档文件不存在")
+        raise ValueError('Save file not found')
     if os.path.getsize(archive_path) > SAVE_ARCHIVE_MAX_BYTES:
-        raise ValueError("存档包过大")
+        raise ValueError('Save package too large')
     try:
         with zipfile.ZipFile(archive_path, "r") as zf:
             raw = zf.read("manifest.json")
             m = json.loads(raw.decode("utf-8"))
             names = zf.namelist()
     except Exception:
-        raise ValueError("不是有效的团子存档包")
+        raise ValueError('Invalid Tuanzi save package found')
     if not isinstance(m, dict) or m.get("magic") != SAVE_ARCHIVE_MAGIC:
-        raise ValueError("存档包版本不识别")
+        raise ValueError('Save package version unrecognized')
     files = m.get("files")
     if not isinstance(files, list):
-        raise ValueError("存档包清单损坏")
+        raise ValueError('Save package list corrupted')
     for entry in files:
         rel = entry.get("path") if isinstance(entry, dict) else None
         if not _save_safe_rel(rel) or "data/" + rel not in names:
-            raise ValueError("存档包包含非法路径")
+            raise ValueError('Save package contains illegal path')
     return m
 
 
@@ -7556,21 +7578,21 @@ def save_archive_checks():
     d1 = tempfile.mkdtemp(prefix="tzsave_a_")
     d2 = tempfile.mkdtemp(prefix="tzsave_b_")
     try:
-        st1 = {"name": "团子", "pet_id": "id-A", "bond": 40,
+        st1 = {"name": 'Tuanzi', "pet_id": "id-A", "bond": 40,
                "x": 11, "y": 22, "stats": {"feeds": 10, "pets": 3},
-               "skin_origins_got": ["原色", "初见粉"],
+               "skin_origins_got": ['Original', 'First Meeting Pink'],
                "milestones": ["feed_10"]}
-        st2 = {"name": "团子", "pet_id": "id-B", "bond": 90,
+        st2 = {"name": 'Tuanzi', "pet_id": "id-B", "bond": 90,
                "x": 99, "y": 99, "stats": {"feeds": 5, "plays": 2},
-               "skin_origins_got": ["初见粉", "冰蓝"],
+               "skin_origins_got": ['First Meeting Pink', 'Ice Blue'],
                "milestones": ["day_7"]}
         _save_write_json(os.path.join(d1, "state.json"), st1)
         _save_write_json(os.path.join(d1, "memory.json"),
-                         [{"t": 100, "text": "旧记忆"}, {"t": 200, "text": "共同记忆"}])
+                         [{"t": 100, "text": 'Old memories'}, {"t": 200, "text": 'Shared memories'}])
         _save_write_json(os.path.join(d1, "skits.json"),
-                         [{"title": "小剧场一", "acts": []}])
+                         [{"title": 'Little theater one', "acts": []}])
         os.makedirs(os.path.join(d1, "custom_skins"), exist_ok=True)
-        with open(os.path.join(d1, "custom_skins", "测试.png"), "wb") as f:
+        with open(os.path.join(d1, "custom_skins", 'Test.png'), "wb") as f:
             f.write(b"FAKEPNG")
         with open(os.path.join(d1, "ai.json"), "w", encoding="utf-8") as f:
             f.write('{"api_key": "SECRET"}')
@@ -7585,7 +7607,7 @@ def save_archive_checks():
             _save_archive_verify_no_secret(out)
             _save_write_json(os.path.join(d2, "state.json"), st2)
             _save_write_json(os.path.join(d2, "memory.json"),
-                             [{"t": 200, "text": "共同记忆"}, {"t": 300, "text": "新记忆"}])
+                             [{"t": 200, "text": 'Shared memories'}, {"t": 300, "text": 'New memory'}])
             res = save_archive_import(out, d2)
             assert res["count"] >= 4
             assert os.path.isdir(res["backup_dir"])
@@ -7593,18 +7615,18 @@ def save_archive_checks():
             assert merged["pet_id"] == "id-B" and merged["bond"] == 90
             assert merged["x"] == 99 and merged["y"] == 99
             assert merged["stats"]["feeds"] == 10 and merged["stats"]["plays"] == 2
-            assert set(merged["skin_origins_got"]) == {"原色", "初见粉", "冰蓝"}
+            assert set(merged["skin_origins_got"]) == {'Original', 'First Meeting Pink', 'Ice Blue'}
             assert set(merged["milestones"]) == {"feed_10", "day_7"}
             mem = _save_read_json(os.path.join(d2, "memory.json"), [])
             assert len(mem) == 3 and {x["t"] for x in mem} == {100, 200, 300}
-            assert os.path.isfile(os.path.join(d2, "custom_skins", "测试.png"))
+            assert os.path.isfile(os.path.join(d2, "custom_skins", 'Test.png'))
             assert not os.path.exists(os.path.join(d2, "ai.json"))
             bad = out + ".bad"
             with open(bad, "w", encoding="utf-8") as f:
                 f.write("not a zip")
             try:
                 save_archive_inspect(bad)
-                assert False, "非法包应被拒绝"
+                assert False, 'Illegal package should be rejected'
             except ValueError:
                 pass
             os.remove(bad)
@@ -7623,166 +7645,166 @@ def save_archive_checks():
 # 每个模式对六种天气的专属台词（与自己的口吻一致）
 PARTNER_WEATHER_LINES = {
     "chat": {
-        "sunny": "太阳晒到爪垫啦，暖乎乎的～",
-        "rain": "听雨滴敲窗户，我想缩进被窝。",
-        "snow": "雪花落在窗台上，亮晶晶的！",
-        "cloudy": "云慢慢飘，我陪你一起发呆～",
-        "wind": "风把毛吹乱了，帮我梳梳嘛～",
-        "unknown": "不管外面什么天，我都在这儿陪你。",
+        "sunny": 'Sun baked paw pads, warm and cozy~',
+        "rain": 'Listen to rain taps on window, I want to curl into quilt.',
+        "snow": 'Snowflakes fell on windowsill, sparkling!',
+        "cloudy": 'Clouds slowly drift, I stay with you zoning out~',
+        "wind": 'Wind blew fur messy, help me comb it~',
+        "unknown": "No matter what weather outside, I'm here with you.",
     },
     "counsel": {
-        "sunny": "今天光很好，适合把心里的结晒一晒。",
-        "rain": "雨天容易闷，慢慢呼吸，我陪着你。",
-        "snow": "安静的雪天，正好让心也慢下来。",
-        "cloudy": "灰天也没关系，不用急着变好。",
-        "wind": "风大的时候，先抱抱自己也可以。",
-        "unknown": "先说说你现在的感觉吧，我听着。",
+        "sunny": 'Today light is good, suitable for sunning inner knots.',
+        "rain": 'Rainy days easy to feel stuffy, slow breathing, I accompany you.',
+        "snow": 'Quiet snowy day, just let heart slow down too.',
+        "cloudy": "Grey sky doesn't matter, no need to rush to get better.",
+        "wind": 'When wind strong, hugging yourself first is okay too.',
+        "unknown": "First tell me how you feel now, I'm listening.",
     },
     "study": {
-        "sunny": "光线充足，适合背两页笔记～",
-        "rain": "雨声是天然的 White Noise，正好专注。",
-        "snow": "雪天安静，效率说不定能翻倍。",
-        "cloudy": "阴天容易走神，给自己定个小目标吧。",
-        "wind": "窗外呼呼的，把笔记压好别飞走。",
-        "unknown": "先把今天要学的一条列出来？",
+        "sunny": 'Light sufficient, suitable for backing two pages notes~',
+        "rain": 'Rain sounds are natural White Noise, perfect for focus.',
+        "snow": 'Snowy day quiet, efficiency might double.',
+        "cloudy": 'Cloudy days easy to lose focus, set a small goal for yourself.',
+        "wind": "Outside whooshing, keep notes pressed so they don't fly away.",
+        "unknown": 'List out one thing to study today first?',
     },
     "social": {
-        "sunny": "这么好的天，约朋友出来晒太阳呀～",
-        "rain": "下雨天最适合约人窝着聊天啦！",
-        "snow": "下雪啦，快喊大家来看～",
-        "cloudy": "天阴阴的，去串个门提提神？",
-        "wind": "风好大，帽子要被吹跑咯，哈哈！",
-        "unknown": "今天想找谁说话？我帮你搭话～",
+        "sunny": 'Such good weather, invite friends out to sunbath~',
+        "rain": 'Rainy day best for inviting people to curl and chat!',
+        "snow": 'Snowed down, quickly call everyone to come see~',
+        "cloudy": 'Sky cloudy, go visit someone to refresh spirit?',
+        "wind": 'Wind strong, hat might blow away, haha!',
+        "unknown": 'Today want to talk to whom? I help you start conversation~',
     },
     "power": {
-        "sunny": "阳光正好，本座允许你今天多休息会儿。",
-        "rain": "区区小雨，也敢拦我巡视领地？",
-        "snow": "白雪铺地，整张桌子归我管。",
-        "cloudy": "阴云密布？正好适合按计划推进。",
-        "wind": "风再大，也吹不动本座的威严。",
-        "unknown": "报上今日安排，我来拍板。",
+        "sunny": 'Sunlight just right, this seat allows you rest more today.',
+        "rain": 'Tiny rain, dare block my territory patrol?',
+        "snow": 'Snow covers the ground, and I take charge of the whole desk.',
+        "cloudy": 'Dark clouds gathering? Perfect timing to advance according to plan.',
+        "wind": 'No matter how strong the wind, it cannot move my majesty.',
+        "unknown": "Report today's schedule, I'll make the final decision.",
     },
     "local": {
-        "sunny": "本地晴，不联网也能晒到太阳。",
-        "rain": "下雨不出门，省电又省事。",
-        "snow": "雪天离线最稳，不占带宽。",
-        "cloudy": "阴天照常运行，无需外部服务。",
-        "wind": "风再大，进程也不掉。",
-        "unknown": "天气数据没接上，按室内恒温处理。",
+        "sunny": 'Local weather is sunny; you can still bask in the sun without connecting online.',
+        "rain": 'Rain means staying indoors, saving power and effort.',
+        "snow": 'Snowy days work offline most stably, not occupying bandwidth.',
+        "cloudy": 'Overcast days run normally without needing external services.',
+        "wind": "No matter how strong the wind, the process won't drop.",
+        "unknown": "Weather data isn't connected; processing as indoor constant temperature.",
     },
     "search": {
-        "sunny": "已检索：日照充足，紫外线中等。",
-        "rain": "查到了，降水概率高，建议带伞。",
-        "snow": "资料显示雪天路面湿滑，注意保暖。",
-        "cloudy": "云量偏高，能见度尚可。",
-        "wind": "风速上升，关键词：防风。",
-        "unknown": "暂无实况数据，建议开启天气预报。",
+        "sunny": 'Retrieved: Sufficient sunlight, moderate UV radiation.',
+        "rain": 'Found it: High precipitation probability, suggest bringing an umbrella.',
+        "snow": 'Data shows snowy roads are slippery; note to keep warm.',
+        "cloudy": 'Cloud coverage is high, visibility remains acceptable.',
+        "wind": 'Wind speed rising; keywords: windproof.',
+        "unknown": 'No real-time data available; suggest turning on weather forecast.',
     },
     "nostalgia": {
-        "sunny": "这样的太阳，像小时候晒过的那条窗台…",
-        "rain": "雨声一响，就想起以前躲屋檐的日子。",
-        "snow": "上一次看这么大的雪，还是好多年前。",
-        "cloudy": "灰灰的天，倒很适合翻翻旧照片。",
-        "wind": "风里有股熟悉的味道，像旧书页。",
-        "unknown": "天气记不清了，那天的事倒还记得。",
+        "sunny": 'Such a sun reminds me of the windowsill I bathed in as a child...',
+        "rain": 'The sound of rain makes me think of the days I hid under eaves before.',
+        "snow": "It's been so long since I saw such big snow, back many years ago.",
+        "cloudy": 'A gray sky is perfect for flipping through old photos.',
+        "wind": "There's a familiar scent in the wind, like old book pages.",
+        "unknown": "I can't remember the weather, but I do remember what happened that day.",
     },
     "overlap": {
-        "sunny": "一半想晒太阳，一半想躲阴凉…",
-        "rain": "左爪想听雨，右爪怕湿，纠结～",
-        "snow": "一边觉得冷，一边又想伸手接雪。",
-        "cloudy": "今天的我，比云还稍微犹豫一点。",
-        "wind": "风吹乱了思路，两个我各说一半。",
-        "unknown": "两种天气在脑子里叠在一起了。",
+        "sunny": 'Half want to bask in the sun, half want to hide in shade...',
+        "rain": 'Left paw wants to hear rain, right paw fears getting wet, indecisive~',
+        "snow": 'Feeling cold on one side, wanting to reach out and catch snow on the other.',
+        "cloudy": "Today's me is a bit more hesitant than the clouds.",
+        "wind": 'The wind has scattered my thoughts; two of us each say half.',
+        "unknown": 'Two weather conditions are stacked together in my brain.',
     },
     "code": {
-        "sunny": "光照充足，适合跑一遍测试。",
-        "rain": "if 下雨: 带伞 else: 淋成落汤猫。",
-        "snow": "雪天建议 try/except 手套，防寒异常。",
-        "cloudy": "云层遮住了 sun，返回 100%  cloak。",
-        "wind": "检测到高风速，建议固定窗边变量。",
-        "unknown": "weather = None，走默认分支～",
+        "sunny": 'Sufficient light; suitable for running a test pass.',
+        "rain": 'if it rains: bring an umbrella else: get soaked like a wet cat.',
+        "snow": 'On snowy days, try/except gloves to prevent cold anomalies.',
+        "cloudy": 'The clouds hid the sun, returning 100% cloak.',
+        "wind": 'High wind speed detected; suggest fixing window-side variables.',
+        "unknown": 'weather = None, take the default branch~.',
     },
     "translate": {
-        "sunny": "Sunny — 晴，暖洋洋的那种。",
-        "rain": "Rain — 雨，滴滴答答。",
-        "snow": "Snow — 雪，白得安静。",
-        "cloudy": "Cloudy — 多云，云朵慢慢走。",
-        "wind": "Windy — 有风，耳朵会抖。",
-        "unknown": "Weather unknown，先译作「陪你」吧。",
+        "sunny": 'Sunny — Sunny, that warm and cozy kind.',
+        "rain": 'Rain — Rain, dripping and tapping.',
+        "snow": 'Snow — Snow, white and quiet.',
+        "cloudy": 'Cloudy — Overcast, clouds moving slowly.',
+        "wind": 'Windy — Windy, ears will shake.',
+        "unknown": 'Weather unknown, translate it as "accompanying you" first.',
     },
     "writing": {
-        "sunny": "把这一束光写进今天的开头吧。",
-        "rain": "雨是天色替我落下的逗号。",
-        "snow": "雪把世界留白，等下一句落笔。",
-        "cloudy": "灰调的日子，适合写一点慢句子。",
-        "wind": "风翻动了稿纸，替我换了个段落。",
-        "unknown": "天气未定，故事先从桌边写起。",
+        "sunny": "Write this beam of light into today's opening.",
+        "rain": 'Rain is the comma falling for me as the sky changes color.',
+        "snow": 'Snow leaves the world blank, waiting for the next sentence to be written.',
+        "cloudy": 'A gray day is suitable for writing some slow sentences.',
+        "wind": 'The wind turned the manuscript paper, changing my paragraph for me.',
+        "unknown": 'Weather undecided; the story starts from the desk edge.',
     },
     "rant": {
-        "sunny": "大太阳晒得人发懒，谁规定必须精神呀！",
-        "rain": "又下雨，伞永远找不着，离谱！",
-        "snow": "雪是好看，可爪垫冻得要命好吧！",
-        "cloudy": "灰了一整天，连吐槽都没动力了。",
-        "wind": "风吹得毛乱成鸟窝，谁管管啊！",
-        "unknown": "连天气都不肯给个准信儿，哼。",
+        "sunny": 'Big sun makes people lazy; who rules that we must be energetic!',
+        "rain": "It's raining again, and the umbrella always gets lost, ridiculous!",
+        "snow": 'Snow is beautiful, but my paw pads freeze terribly, okay!',
+        "cloudy": 'Gray all day long, no motivation even to complain.',
+        "wind": 'The wind blows my fur into a bird nest; who will manage it!',
+        "unknown": "Even the weather won't give an exact forecast, hmph.",
     },
     "kitchen": {
-        "sunny": "这种天最适合来份冰镇小鱼干～",
-        "rain": "雨天热一碗汤，暖到爪尖。",
-        "snow": "下雪啦，热牛奶配饼干正好！",
-        "cloudy": "阴天没什么胃口，来块小点心？",
-        "wind": "风大，别把便当盒吹跑了～",
-        "unknown": "不管什么天，先看看碗里有没有粮。",
+        "sunny": 'This kind of day is best for some chilled dried fish~',
+        "rain": 'Rainy days call for a bowl of soup, warming to the paw tips.',
+        "snow": "It's snowing; hot milk with cookies is just right!",
+        "cloudy": 'Overcast days have no appetite; come with a small snack?',
+        "wind": "Wind strong, don't blow away the bento box~",
+        "unknown": "No matter what weather, first check if there's food in the bowl.",
     },
     "sleep": {
-        "sunny": "阳光像被子，再眯五分钟…",
-        "rain": "雨声最催眠，呼噜噜…",
-        "snow": "雪天安静，适合一觉到傍晚。",
-        "cloudy": "灰蒙蒙的，眼皮也跟着沉下来…",
-        "wind": "风呼呼吹，把梦吹得更软了…",
-        "unknown": "天是什么样不重要，先睡会儿～",
+        "sunny": 'Sunlight like a blanket; close eyes for five more minutes...',
+        "rain": 'Rain sound most hypnotic, huffing...',
+        "snow": 'Snowy days are quiet, suitable for sleeping until evening.',
+        "cloudy": 'Gray and misty, eyelids also sink down...',
+        "wind": 'The wind blows hard, making dreams softer...',
+        "unknown": "What the sky looks like doesn't matter; just sleep for a while~",
     },
     "group": {
-        "sunny": "各位，今天适合集体晒太阳，我带队！",
-        "rain": "雨天集合！各自带伞，别掉队～",
-        "snow": "全员看雪，谁也不许先溜。",
-        "cloudy": "阴天也照常开会，议题：怎么取暖。",
-        "wind": "风大，排队靠紧一点～",
-        "unknown": "今天天气待定，队伍先保持队形！",
+        "sunny": 'Everyone, today is best for collective sunbathing; I lead the team!',
+        "rain": "Rainy day assembly! Each bring your own umbrella, don't fall behind~",
+        "snow": 'All eyes on snow; no one allowed to leave first.',
+        "cloudy": 'Overcast days also meet normally; agenda: how to keep warm.',
+        "wind": 'Wind strong, queue up closer~',
+        "unknown": "Today's weather undecided; keep formation first!",
     },
     "weather": {
-        "sunny": "小晴播报：晴，宜晒毛、宜发呆 ☀",
-        "rain": "小晴播报：有雨，出门记得带伞 🌧",
-        "snow": "小晴播报：降雪，爪垫注意保暖 ❄",
-        "cloudy": "小晴播报：多云，云层慢慢移动 ☁",
-        "wind": "小晴播报：有风，耳朵记得压好 🍃",
-        "unknown": "小晴播报：暂无实况，室内陪伴指数满格 🐾",
+        "sunny": 'Little Sunny reports: Sunny, good for grooming and daydreaming ☀',
+        "rain": 'Little Sunny reports: Rainy, remember to bring an umbrella when going out 🌧',
+        "snow": 'Little Sunny reports: Snowfall, watch paw pads for warmth ❄',
+        "cloudy": 'Little Sunny reports: Overcast, clouds moving slowly ☁',
+        "wind": 'Little Sunny reports: Windy, remember to press ears down 🍃',
+        "unknown": 'Little Sunny reports: No real-time data; indoor companionship index full 🐾',
     },
 }
 # 主猫心情对应的差异化尾句（平静时不追加）
 PARTNER_MOOD_TAILS = {
-    "chat": {"开心": "你一高兴，我也跟着摇尾巴！", "委屈": "蹭蹭你，不难过啦～", "饿慌": "分你一口小鱼干好不好？"},
-    "counsel": {"开心": "这份开心值得好好记住。", "委屈": "我在，先把委屈放我这儿。", "饿慌": "先照顾好自己，再顾别的，好吗。"},
-    "study": {"开心": "状态正好，趁热多记一条～", "委屈": "休息五分钟再继续，效率更高。", "饿慌": "补点能量，脑子才转得动。"},
-    "social": {"开心": "走呀，把好心情分给朋友们！", "委屈": "来，找人说说话就不闷了。", "饿慌": "一起点个饭搭子呗～"},
-    "power": {"开心": "嗯，今日表现予以表扬。", "委屈": "谁欺负你了？报上名来。", "饿慌": "立刻补给，不许饿着。"},
-    "local": {"开心": "本地情绪缓存已更新为：开心。", "委屈": "已切换陪伴模式，不联网。", "饿慌": "建议立即执行喂食任务。"},
-    "search": {"开心": "检索到：主人心情上扬。", "委屈": "已标记情绪关键词：需要安抚。", "饿慌": "检测到能量偏低，建议投喂。"},
-    "nostalgia": {"开心": "这样的笑，和从前一模一样…", "委屈": "以前难过时，你也总陪着我。", "饿慌": "想当年一顿饭能香一整天呢。"},
-    "overlap": {"开心": "一半替你高兴，一半高兴得打转～", "委屈": "两个我都想抱抱你。", "饿慌": "一个我饿了，另一个也说饿…"},
-    "code": {"开心": "mood = HAPPY，状态正常 ✓", "委屈": "捕获到 SadException，正在安抚…", "饿慌": "hunger > threshold，请喂食。"},
-    "translate": {"开心": "Happy — 你今天很开心。", "委屈": "Sad — 给你一个静静的拥抱。", "饿慌": "Hungry — 该吃饭啦。"},
-    "writing": {"开心": "这一页，替你记下亮起来的瞬间。", "委屈": "先让这一页轻轻合上吧。", "饿慌": "把饥饿写成一句温柔的催饭。"},
-    "rant": {"开心": "难得开心，那今天就不吐槽了！", "委屈": "谁让你不痛快？我替你骂两句！", "饿慌": "饿成这样还硬撑，快去吃！"},
-    "kitchen": {"开心": "开心就加个餐！想吃哪道？", "委屈": "给你留了最软的一块点心～", "饿慌": "碗空了！马上开饭！"},
-    "sleep": {"开心": "带着好梦一起睡吧…", "委屈": "靠过来，陪你慢慢缓一会儿…", "饿慌": "唔…先吃一口再睡嘛…"},
-    "group": {"开心": "全员通知：主人心情很好！", "委屈": "大家安静点，先陪主人缓缓。", "饿慌": "集合开饭，一个都不许缺席！"},
-    "weather": {"开心": "小晴补充：心情晴，宜撒欢 ☀", "委屈": "小晴补充：局部阴雨，宜抱抱 🌧", "饿慌": "小晴补充：能量偏低，宜投喂 🍚"},
+    "chat": {'Happy': "When you're happy, I wag my tail with you!", 'Upset': 'Rub against you, no longer sad~', 'Hungry': 'Share me a piece of dried fish, okay?'},
+    "counsel": {'Happy': 'This happiness is worth remembering well.', 'Upset': "I'm here; put your grievances in my place first.", 'Hungry': 'Take care of yourself first, then others, okay?'},
+    "study": {'Happy': "Status just right; record another one while it's hot~", 'Upset': 'Rest for five minutes then continue; higher efficiency.', 'Hungry': 'Supplement some energy; only then can the brain turn around.'},
+    "social": {'Happy': "Let's go and share your good mood with friends!", 'Upset': "Come, talk to someone so you won't feel stuffy.", 'Hungry': "Let's get a meal buddy together~"},
+    "power": {'Happy': "Well done for today's performance.", 'Upset': 'Who bullied you? Name them', 'Hungry': 'Immediate supply, no starving allowed.'},
+    "local": {'Happy': 'Local emotion cache updated to: Happy.', 'Upset': 'Companion mode switched on, offline now.', 'Hungry': 'Suggest immediate feeding task execution.'},
+    "search": {'Happy': "Retrieved: Master's mood is rising.", 'Upset': 'Emotion keyword marked: Needs comfort.', 'Hungry': 'Low energy detected, suggest feeding.'},
+    "nostalgia": {'Happy': 'This smile looks exactly like it used to...', 'Upset': 'When you were sad before, you always stayed by my side.', 'Hungry': 'Back then, one meal could make the whole day smell good.'},
+    "overlap": {'Happy': 'Half for your joy, half from my own spinning excitement~', 'Upset': 'I want to hug both of us', 'Hungry': "One is hungry, the other also says they're hungry..."},
+    "code": {'Happy': 'mood = HAPPY, status normal ✓', 'Upset': 'Caught a SadException, soothing now...', 'Hungry': 'hunger > threshold, please feed me.'},
+    "translate": {'Happy': 'Happy — You are happy today', 'Upset': 'Sad — Give you a quiet hug', 'Hungry': 'Hungry — Time for dinner'},
+    "writing": {'Happy': 'This page records your bright moments for you.', 'Upset': 'Let this page close gently first.', 'Hungry': 'Write hunger as a gentle reminder to eat.'},
+    "rant": {'Happy': 'Rarely happy, so no complaining today!', 'Upset': "Who made you unhappy? I'll scold them on your behalf!", 'Hungry': 'Starving like this and still holding back, eat now!'},
+    "kitchen": {'Happy': "Add an extra meal if you're happy! Which dish do you want?", 'Upset': "I've saved the softest piece of pastry for you~", 'Hungry': 'The bowl is empty! Open dinner immediately!'},
+    "sleep": {'Happy': 'Sleep with a good dream...', 'Upset': 'Come close, let me accompany you to calm down slowly...', 'Hungry': 'Mmm... Eat one bite first before sleeping...'},
+    "group": {'Happy': "All staff notification: Master's mood is great!", 'Upset': 'Everyone quiet down, first accompany the master to calm down.', 'Hungry': 'Gather for meal, no one allowed to be absent!'},
+    "weather": {'Happy': 'Xiao Qing reports: Mood sunny, good for playing~ ☀', 'Upset': 'Xiao Qing reports: Local rain clouds, good for a hug 🌧', 'Hungry': 'Xiao Qing reports: Low energy, good for feeding 🍚'},
 }
 PARTNER_WEATHER_ACTIONS = ("snooze", "cuddle", "watch", "idle", "shake", "spin")
 
 
-def partner_weather_mood_reaction(mode, weather_desc, mood="平静",
+def partner_weather_mood_reaction(mode, weather_desc, mood='Calm',
                                   night=False, rng=None):
     """面具伙伴针对外部天气 + 主猫心情的专属一句话与动作。"""
     import random as _rnd
@@ -7800,7 +7822,7 @@ def partner_weather_mood_reaction(mode, weather_desc, mood="平静",
         _act = "idle"
     if night and _act in ("spin", "shake"):
         _act = "cuddle"
-    if mood in ("委屈", "饿慌") and _act in ("spin", "shake", "snooze", "watch", "idle"):
+    if mood in ('Upset', 'Hungry') and _act in ("spin", "shake", "snooze", "watch", "idle"):
         _act = "cuddle"
     return {"mode": _m, "name": partner_mask_name(_m),
             "weather_key": _key, "mood": mood,
@@ -7809,8 +7831,8 @@ def partner_weather_mood_reaction(mode, weather_desc, mood="平静",
 
 
 def partner_weather_mood_checks():
-    _weathers = ("晴", "小雨", "中雪", "多云", "大风", "")
-    _moods = ("开心", "平静", "委屈", "饿慌")
+    _weathers = ('Sunny', 'Light Rain', 'Moderate snow', 'Cloudy', 'Strong wind', "")
+    _moods = ('Happy', 'Calm', 'Upset', 'Hungry')
     for _m in MODE_SKIN_UI_ORDER:
         for _w in _weathers:
             for _md in _moods:
@@ -7818,14 +7840,14 @@ def partner_weather_mood_checks():
                     _r = partner_weather_mood_reaction(_m, _w, _md, _n)
                     assert _r["line"] and _r["action"] in PARTNER_WEATHER_ACTIONS
                     assert _r["name"] and _r["text"]
-        assert len(set(PARTNER_WEATHER_LINES[_m].values())) == 6, "同人格天气台词须各异"
-    assert partner_weather_mood_reaction("weather", "晴")["line"].startswith("小晴播报")
-    assert partner_weather_mood_reaction("code", "小雨")["line"] != partner_weather_mood_reaction("kitchen", "小雨")["line"]
-    assert partner_weather_mood_reaction("chat", "晴", "委屈", True)["action"] == "cuddle"
-    assert partner_weather_mood_reaction("chat", "晴") == partner_weather_mood_reaction("chat", "晴"), "状态须稳定"
-    _uniq = {partner_weather_mood_reaction(m, "小雨")["line"]
+        assert len(set(PARTNER_WEATHER_LINES[_m].values())) == 6, 'Different weather lines required for same persona'
+    assert partner_weather_mood_reaction("weather", 'Sunny')["line"].startswith('Little Sunny reports')
+    assert partner_weather_mood_reaction("code", 'Light Rain')["line"] != partner_weather_mood_reaction("kitchen", 'Light Rain')["line"]
+    assert partner_weather_mood_reaction("chat", 'Sunny', 'Upset', True)["action"] == "cuddle"
+    assert partner_weather_mood_reaction("chat", 'Sunny') == partner_weather_mood_reaction("chat", 'Sunny'), 'Status must remain stable'
+    _uniq = {partner_weather_mood_reaction(m, 'Light Rain')["line"]
              for m in MODE_SKIN_UI_ORDER}
-    assert len(_uniq) == len(MODE_SKIN_UI_ORDER), "同天气下不同人格台词须各异"
+    assert len(_uniq) == len(MODE_SKIN_UI_ORDER), 'Different personality lines under same weather conditions must differ.'
     return True
 
 
@@ -7907,7 +7929,7 @@ def diagnostic_report(data_dir, app_version=""):
         "python": platform.python_version(),
         "data_dir": data_dir,
         "state": {
-            "name": _state.get("name", "团子"),
+            "name": _state.get("name", 'Tuanzi'),
             "life_mode": _state.get("life_mode", "youth"),
             "dev_mode": bool(_state.get("dev_mode", False)),
             "skin": _state.get("skin", ""),
@@ -7946,39 +7968,39 @@ def diagnostic_text(report):
     _cn = report.get("counts", {})
     _ig = report.get("integrity", {})
     _lines = [
-        "团子桌宠 · 诊断信息",
-        "时间：%s" % report.get("generated_at", ""),
-        "版本：%s" % report.get("version", ""),
-        "系统：%s / Python %s" % (report.get("platform", ""),
+        'Tuanzi Desktop Pet · Diagnostic Info',
+        'Time: %s' % report.get("generated_at", ""),
+        'Version: %s' % report.get("version", ""),
+        'System: %s / Python %s' % (report.get("platform", ""),
                                  report.get("python", "")),
-        "数据目录：%s" % report.get("data_dir", ""),
-        "—— 状态 ——",
-        "名字：%s ｜ 系统模式：%s ｜ 开发者模式：%s" % (
+        'Data directory: %s' % report.get("data_dir", ""),
+        '— Status —',
+        'Name: %s | System Mode: %s | Developer Mode: %s' % (
             _st.get("name", ""), _st.get("life_mode", ""),
-            "开" if _st.get("dev_mode") else "关"),
-        "当前皮肤：%s ｜ 面具浓淡：%s ｜ 聊天模式：%s" % (
+            'On' if _st.get("dev_mode") else 'Off'),
+        'Current Skin: %s | Mask Intensity: %s | Chat Mode: %s' % (
             _st.get("skin", ""), _st.get("persona_tint_level", ""),
             _st.get("ai_mode", "")),
-        "羁绊：%s ｜ 已点亮来历：%s ｜ 里程碑：%s" % (
+        'Bond: %s | Unlit Origins: %s | Milestones: %s' % (
             _st.get("bond", 0), _st.get("skin_origins_got", 0),
             _st.get("milestones", 0)),
-        "互动统计：%s" % _st.get("stats", {}),
-        "—— 内容数量 ——",
-        "自制皮肤 %s ｜ 伙伴存档 %s ｜ 手账天数 %s ｜ 礼物 %s" % (
+        'Interaction stats: %s' % _st.get("stats", {}),
+        '— Content Count —',
+        'Custom Skin %s | Companion Save %s | Journal Days %s | Gifts %s' % (
             _cn.get("custom_skins", 0), _cn.get("partners", 0),
             _cn.get("journal_days", 0), _cn.get("gifts", 0)),
-        "自定义人格卡 %s ｜ 小剧场 %s ｜ 里世界关系 %s" % (
+        'Custom Persona Card %s | Little Play %s | Inner World Relationship %s' % (
             _cn.get("custom_personas", 0), _cn.get("skits", 0),
             _cn.get("otherworld_bonds", 0)),
-        "记忆 %s ｜ 内心日记 %s ｜ 心情日记 %s ｜ 学习/社交笔记 %s/%s" % (
+        'Memory %s | Inner Diary %s | Mood Diary %s | Study/Social Notes %s/%s' % (
             _cn.get("memory", 0), _cn.get("diary", 0), _cn.get("journal", 0),
             _cn.get("study", 0), _cn.get("social", 0)),
-        "—— 存档完整性 ——",
-        "可解析 JSON：%s 个；损坏：%s；缺失（可选）：%s" % (
+        '— Save Integrity —',
+        'Can parse JSON: %s items; Damaged: %s; Missing (optional): %s' % (
             _ig.get("json_ok", 0),
-            "、".join(_ig.get("json_bad") or []) or "无",
-            "、".join(_ig.get("absent") or []) or "无"),
-        "—— 最近异常 ——",
+            ", ".join(_ig.get("json_bad") or []) or 'None',
+            ", ".join(_ig.get("absent") or []) or 'None'),
+        '— Abnormal activity —',
     ]
     _errs = report.get("recent_errors") or []
     if _errs:
@@ -7987,7 +8009,7 @@ def diagnostic_text(report):
                 _e.get("t", ""), _e.get("where", ""),
                 _e.get("message", "")))
     else:
-        _lines.append("暂无已记录异常")
+        _lines.append('No recorded anomalies yet')
     return "\n".join(_lines) + "\n"
 
 
@@ -7997,11 +8019,11 @@ def diagnostic_checks():
     d = tempfile.mkdtemp(prefix="tzdiag_")
     try:
         _save_write_json(os.path.join(d, "state.json"), {
-            "name": "团子", "life_mode": "youth", "bond": 12,
-            "stats": {"feeds": 3}, "skin_origins_got": ["原色"]})
+            "name": 'Tuanzi', "life_mode": "youth", "bond": 12,
+            "stats": {"feeds": 3}, "skin_origins_got": ['Original']})
         with open(os.path.join(d, "study.json"), "w", encoding="utf-8") as f:
             f.write("{bad json")
-        assert diag_log(d, "测试", "api_key=SECRET 不应泄漏") == 1
+        assert diag_log(d, 'Test', 'api_key=SECRET must not be leaked') == 1
         _r = diagnostic_report(d, "2.8.10")
         assert _r["version"] == "2.8.10"
         assert _r["state"]["bond"] == 12
@@ -8009,7 +8031,7 @@ def diagnostic_checks():
         assert "SECRET" not in open(
             os.path.join(d, DIAG_LOG_FILE), encoding="utf-8").read()
         _t = diagnostic_text(_r)
-        assert "团子桌宠 · 诊断信息" in _t and "暂无已记录异常" not in _t
+        assert 'Tuanzi Desktop Pet · Diagnostic Info' in _t and 'No recorded anomalies yet' not in _t
         assert "<redacted>" in _t
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -8018,43 +8040,43 @@ def diagnostic_checks():
 
 # 功能总览目录：双端共用同一份清单，点击动作由平台层映射
 FEATURE_CATALOG = (
-    ("陪伴互动", "喂食 / 逗一逗 / 摸摸", "给团子投喂、玩耍和抚摸，涨饱食度与羁绊"),
-    ("陪伴互动", "聊天与人格模式", "和团子说话，切换 17 种人格面具聊天模式"),
-    ("陪伴互动", "便当菜单", "用小鱼干、糯米团等库存做便当"),
-    ("陪伴互动", "桌边小纸条", "看看团子趁你不在时写的小纸条"),
-    ("陪伴互动", "待办提醒", "让团子替你记住待办事项"),
-    ("皮肤与人格", "175 款皮肤图鉴", "查看全部皮肤、稀有度、色卡与获得理由"),
-    ("皮肤与人格", "自制皮肤导入", "选一张图片当团子的新皮肤"),
-    ("皮肤与人格", "面具本色浓淡", "柔和 / 标准 / 鲜亮三档，主猫与伙伴同步生效"),
-    ("里世界与伙伴", "里世界人格大厅", "五场景里的人格、关系网与作息"),
-    ("里世界与伙伴", "召唤面具伙伴", "把人格面具召唤到桌面作伴，换肤永久保留"),
-    ("里世界与伙伴", "团子今天的状态", "外部天气 × 心情，以及伙伴的专属反应"),
-    ("里世界与伙伴", "小窝缩略图", "把伙伴的小窝画成一张迷你地图"),
-    ("记录与回忆", "心情日记", "翻看每天的心情记录与周报"),
-    ("记录与回忆", "团子的记忆 / 日记", "回声长期记忆与团子的内心日记"),
-    ("记录与回忆", "羁绊档案", "羁绊等级、日记、回忆与成就"),
-    ("记录与回忆", "我们的故事", "陪伴历程自动写成的章节"),
-    ("记录与回忆", "今日团子手账", "当天互动汇总，月底生成明信片"),
-    ("记录与回忆", "月底明信片", "把陪伴了一个月的日子印成一张卡片"),
-    ("创作与分享", "创作工坊", "自己捏人格卡、调色皮肤、编小剧场并导出分享码"),
-    ("创作与分享", "导入工坊分享码", "粘贴 TZ2:P:/S:/K: 分享码入库"),
-    ("创作与分享", "导出表情包", "把团子的表情导出成图片"),
-    ("创作与分享", "月度陪伴报告", "生成这个月的陪伴统计"),
-    ("创作与分享", "串门暗号房间", "和别的团子进同一暗号房间串门、玩小游戏"),
-    ("系统与数据", "系统模式", "儿童 / 青年 / 心理疾病 / 老年模式真裁剪"),
-    ("系统与数据", "隐蔽开发者模式", "设置底部 build 连点 5 次，解锁全部功能"),
-    ("系统与数据", "检查更新", "从 GitHub 检查并一键更新"),
-    ("系统与数据", "存档导出 / 导入", "导出 .tzsave 带到另一台电脑继续养"),
-    ("系统与数据", "导出诊断信息", "打包版本、模式、数量、完整性与最近异常"),
-    ("系统与数据", "功能总览", "这一页，搜索并直达所有功能入口"),
-    ("皮肤与人格", "气象皮肤", "按窗外天气与昼夜自动微调毛色，可开关"),
-    ("皮肤与人格", "分区染色", "身体/耳朵/尾巴/配饰/面具分别调色并导出分享码"),
-    ("皮肤与人格", "材质手感", "绒/瓷/果冻/玻璃/金属，抚摸台词与光泽各不同"),
-    ("皮肤与人格", "衣橱随机搭配", "收集里程碑解锁，随机抽取已点亮皮肤"),
-    ("里世界与伙伴", "伙伴关系图", "把人格之间的投缘与拌嘴画成一张关系网"),
-    ("里世界与伙伴", "桌边值班表", "按人设给伙伴派报时、天气、喝水等小职责"),
-    ("里世界与伙伴", "派伙伴出差", "伙伴出门串门，带回纪念品并涨关系值"),
-    ("里世界与伙伴", "伙伴合影", "把在场伙伴排成合影，附专属称呼"),
+    ('Companion interaction', 'Feed / Play / Pet', 'Feed Tuanzi with dried fish, rice balls, etc., to increase fullness and bond'),
+    ('Companion interaction', 'Chat & Persona Modes', 'Talking to Tuanzi switches 17 persona mask chat modes.'),
+    ('Companion interaction', 'Bento Menu', 'Use dried fish, sticky rice balls, etc. in stock for lunchbox'),
+    ('Companion interaction', 'Desk Notes', 'See the small notes Tuanzi wrote while you were away'),
+    ('Companion interaction', 'Reminders', 'Let Tuanzi remember your to-do items for you'),
+    ('Skin and persona', '175-Skin Codex', 'View all skins, rarity, color palettes, and acquisition reasons'),
+    ('Skin and persona', 'Import Custom Skin', "Choose an image as Tuanzi's new skin"),
+    ('Skin and persona', 'Persona Tint Level', 'Soft / Standard / Bright three levels; main cat and companion sync take effect.'),
+    ('Inner world and companions', 'Otherworld Persona Hall', 'Five scenes of personas, relationship network, and schedules'),
+    ('Inner world and companions', 'Summon Persona Companion', 'Bring persona masks to the desktop as companions, permanent skin change retained'),
+    ('Inner world and companions', "Tuanzi's Status Today", "External weather × mood, plus companion's exclusive reactions"),
+    ('Inner world and companions', 'Home Thumbnail', "Draw the companion's little den as a mini map"),
+    ('Records and memories', 'Mood Journal', 'View daily mood records and weekly reports'),
+    ('Records and memories', "Tuanzi's Memories / Diary", "Echo long-term memory and Tuanzi's inner diary"),
+    ('Records and memories', 'Bond Archive', 'Bond level, journal, memories, and achievements'),
+    ('Records and memories', 'Our Story', 'Chapters automatically written from companion history'),
+    ('Records and memories', "Today's Tuanzi Journal", 'Daily interaction summary, post-monthly generation of postcard'),
+    ('Records and memories', 'Month-end Postcard', 'Print a card for the days spent accompanying in one month'),
+    ('Creation and sharing', 'Workshop', 'Create persona cards, dye skins, write skits and export share codes'),
+    ('Creation and sharing', 'Import Workshop Share Code', 'Paste TZ2:P:/S:/K: share code into the database.'),
+    ('Creation and sharing', 'Export Sticker', "Export Tuanzi's expressions as images"),
+    ('Creation and sharing', 'Monthly Companionship Report', "Generate this month's companion statistics"),
+    ('Creation and sharing', 'Codeword Room', 'Enter the same secret code room with other Tuanzi to visit and play mini-games'),
+    ('System and data', 'System Mode', 'Child / Youth / Mental Health / Elderly mode true cropping.'),
+    ('System and data', 'Hidden developer mode', 'Set bottom build, click 5 times to unlock all functions.'),
+    ('System and data', 'Check for Updates', 'Check and update one-click from GitHub'),
+    ('System and data', 'Save export / import', 'Export .tzsave to another computer to continue raising.'),
+    ('System and data', 'Export Diagnostics', 'Package version, mode, quantity, integrity, and recent anomalies'),
+    ('System and data', 'Feature Catalog', 'This page searches and directs to all functional entry points.'),
+    ('Skin and persona', 'Weather Skin', 'Automatically adjusts fur color based on outdoor weather and day/night; can be toggled.'),
+    ('Skin and persona', 'Zone Dyeing', 'Body/ear/tail/accessory/mask color separately and export share codes.'),
+    ('Skin and persona', 'Material Feel', 'Velvet/Ceramic/Jelly/Glass/Metal; touch dialogue and luster differ for each.'),
+    ('Skin and persona', 'Random Outfit', 'Collect milestones to unlock, then randomly draw from already lit skins.'),
+    ('Inner world and companions', 'Companion Relationship Graph', 'Draw the compatibility and banter between personalities into a relationship network.'),
+    ('Inner world and companions', 'Desk Duty Roster', 'Assign small duties like delivering newspapers, checking weather, or drinking water to companions based on their persona.'),
+    ('Inner world and companions', 'Send Companion on a Trip', 'When companions go out to visit, they bring back souvenirs and increase relationship value.'),
+    ('Inner world and companions', 'Companion Group Photo', 'Arrange present companions into a group photo with exclusive nicknames attached.'),
 )
 
 
@@ -8068,11 +8090,11 @@ def feature_catalog_filter(query=""):
 
 def feature_catalog_checks():
     assert len(FEATURE_CATALOG) >= 25
-    assert len({e[1] for e in FEATURE_CATALOG}) == len(FEATURE_CATALOG), "名称须唯一"
-    assert {"陪伴互动", "皮肤与人格", "里世界与伙伴",
-            "记录与回忆", "创作与分享", "系统与数据"} == {e[0] for e in FEATURE_CATALOG}
-    assert len(feature_catalog_filter("存档")) >= 1
-    assert len(feature_catalog_filter("不存在的关键词xyz")) == 0
+    assert len({e[1] for e in FEATURE_CATALOG}) == len(FEATURE_CATALOG), 'Name must be unique'
+    assert {'Companion interaction', 'Skin and persona', 'Inner world and companions',
+            'Records and memories', 'Creation and sharing', 'System and data'} == {e[0] for e in FEATURE_CATALOG}
+    assert len(feature_catalog_filter('Save')) >= 1
+    assert len(feature_catalog_filter('Keyword xyz does not exist')) == 0
     assert feature_catalog_filter() == list(FEATURE_CATALOG)
     return True
 
@@ -8085,19 +8107,19 @@ def feature_catalog_checks():
 
 # ---------- 皮肤 1：气象皮肤（外部天气 × 时段 → 毛色倍率） ----------
 WEATHER_SKIN_RULES = {
-    "晴":     (1.06, 1.02, 0.94, "晴昼暖阳"),
-    "多云":   (1.01, 1.01, 1.00, "多云柔光"),
-    "阴":     (0.96, 0.98, 1.02, "阴天薄雾"),
-    "雾":     (1.02, 1.02, 1.04, "雾里朦胧"),
-    "小雨":   (0.92, 0.99, 1.09, "雨天微蓝"),
-    "中雨":   (0.90, 0.98, 1.10, "雨中静色"),
-    "大雨":   (0.88, 0.97, 1.12, "骤雨深蓝"),
-    "阵雨":   (0.93, 0.99, 1.08, "阵雨清凉"),
-    "雷阵雨": (0.89, 0.92, 1.10, "雷鸣电光"),
-    "小雪":   (1.05, 1.07, 1.12, "初雪泛白"),
-    "中雪":   (1.06, 1.08, 1.14, "雪日银装"),
-    "大雪":   (1.08, 1.10, 1.16, "大雪素白"),
-    "大风":   (0.98, 1.00, 1.06, "风起清冷"),
+    'Sunny':     (1.06, 1.02, 0.94, 'Sunny day warm light'),
+    'Cloudy':   (1.01, 1.01, 1.00, 'Cloudy soft glow'),
+    'Overcast':     (0.96, 0.98, 1.02, 'Overcast thin mist'),
+    'Foggy':     (1.02, 1.02, 1.04, 'Foggy hazy'),
+    'Light Rain':   (0.92, 0.99, 1.09, 'Rainy micro-blue'),
+    'Moderate rain':   (0.90, 0.98, 1.10, 'Rainy quiet color'),
+    'Heavy rain':   (0.88, 0.97, 1.12, 'Thunderstorm deep blue'),
+    'Showers':   (0.93, 0.99, 1.08, 'Showery cool breeze'),
+    'Thunderstorm': (0.89, 0.92, 1.10, 'Lightning flash'),
+    'Light snow':   (1.05, 1.07, 1.12, 'First snow white tint'),
+    'Moderate snow':   (1.06, 1.08, 1.14, 'Snow day silver dress'),
+    'Heavy snow':   (1.08, 1.10, 1.16, 'Heavy snow pure white'),
+    'Strong wind':   (0.98, 1.00, 1.06, 'Wind rises cold clear'),
 }
 
 
@@ -8112,21 +8134,21 @@ def weather_skin_mult(weather_desc, night=False):
                 break
     if rule is None:
         if night:
-            return (0.86, 0.89, 1.03, "夜色静蓝")
-        return (1.0, 1.0, 1.0, "室内恒温")
+            return (0.86, 0.89, 1.03, 'Night is quiet and blue')
+        return (1.0, 1.0, 1.0, 'Indoor temperature constant')
     rm, gm, bm, label = rule
     if night:
         rm, gm, bm = rm * 0.88, gm * 0.90, bm * 1.03
-        label = "夜·" + label
+        label = 'Night·' + label
     return (round(rm, 3), round(gm, 3), round(bm, 3), label)
 
 
 def weather_skin_checks():
     assert weather_skin_mult("")[:3] == (1.0, 1.0, 1.0)
-    assert weather_skin_mult("小雨")[2] > 1.0
-    assert weather_skin_mult("大雪")[0] > 1.0
-    _n = weather_skin_mult("晴", True)
-    assert "夜" in _n[3] and _n[0] < weather_skin_mult("晴")[0]
+    assert weather_skin_mult('Light Rain')[2] > 1.0
+    assert weather_skin_mult('Heavy snow')[0] > 1.0
+    _n = weather_skin_mult('Sunny', True)
+    assert 'Night' in _n[3] and _n[0] < weather_skin_mult('Sunny')[0]
     assert len(WEATHER_SKIN_RULES) >= 10
     return True
 
@@ -8134,8 +8156,8 @@ def weather_skin_checks():
 # ---------- 皮肤 2：分区染色（身体 / 耳朵 / 尾巴 / 配饰 / 面具） ----------
 SKIN_ZONES = ("body", "ears", "tail", "accessory", "mask")
 SKIN_ZONE_LABELS = {
-    "body": "身体", "ears": "耳朵", "tail": "尾巴",
-    "accessory": "配饰", "mask": "面具",
+    "body": 'Body', "ears": 'Ears', "tail": 'Tail',
+    "accessory": 'Accessories', "mask": 'Mask',
 }
 _V2_ZONE_PREFIX = "TZ2:Z:"
 
@@ -8155,7 +8177,7 @@ def skin_zone_preset(name, zones=None):
         if not isinstance(rgb, (list, tuple)) or len(rgb) < 3:
             rgb = (1.0, 1.0, 1.0)
         z[key] = [_zone_clamp(rgb[0]), _zone_clamp(rgb[1]), _zone_clamp(rgb[2])]
-    return {"name": str(name or "分区新皮").strip()[:16] or "分区新皮", "z": z}
+    return {"name": str(name or 'Zone-dyed Skin').strip()[:48] or 'Zone-dyed Skin', "z": z}
 
 
 def skin_zone_mult(pre, zone="body"):
@@ -8171,7 +8193,7 @@ def skin_zone_share_code(pre):
     import json as _j
     p = pre if isinstance(pre, dict) and isinstance(pre.get("z"), dict) else None
     if p is None:
-        raise ValueError("分区预设非法")
+        raise ValueError('Partition preset illegal')
     clean = skin_zone_preset(p.get("name"), p["z"])
     raw = _j.dumps(clean, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return _V2_ZONE_PREFIX + _v2_b64.urlsafe_b64encode(raw).decode("ascii")
@@ -8181,24 +8203,24 @@ def skin_zone_import_code(code):
     import json as _j
     s = str(code or "").strip()
     if not s.startswith(_V2_ZONE_PREFIX):
-        raise ValueError("不是分区染色分享码")
+        raise ValueError('Not a partition dye sharing code')
     try:
         obj = _j.loads(_v2_b64.urlsafe_b64decode(
             s[len(_V2_ZONE_PREFIX):].encode("ascii")).decode("utf-8"))
     except Exception:
-        raise ValueError("分享码损坏")
+        raise ValueError('Sharing code damaged')
     if not isinstance(obj, dict) or not isinstance(obj.get("z"), dict):
-        raise ValueError("分享码内容非法")
+        raise ValueError('Share code content illegal')
     return skin_zone_preset(obj.get("name"), obj["z"])
 
 
 SKIN_ZONE_TEMPLATES = (
-    ("三花拼色", {"ears": (1.45, 0.72, 0.55), "tail": (1.35, 0.80, 0.60),
+    ('Tortoiseshell multi-color', {"ears": (1.45, 0.72, 0.55), "tail": (1.35, 0.80, 0.60),
                   "accessory": (0.72, 0.76, 0.85)}),
-    ("雪顶渐层", {"ears": (1.25, 1.28, 1.32), "tail": (1.18, 1.20, 1.26),
+    ('Snow cap gradient', {"ears": (1.25, 1.28, 1.32), "tail": (1.18, 1.20, 1.26),
                   "body": (0.94, 0.98, 1.06)}),
-    ("围巾撞色", {"accessory": (1.55, 0.62, 0.68), "mask": (1.06, 1.04, 0.98)}),
-    ("面具反差", {"mask": (0.68, 0.86, 1.38), "ears": (1.24, 1.08, 0.76)}),
+    ('Scarf clash color', {"accessory": (1.55, 0.62, 0.68), "mask": (1.06, 1.04, 0.98)}),
+    ('Persona mask contrast', {"mask": (0.68, 0.86, 1.38), "ears": (1.24, 1.08, 0.76)}),
 )
 
 
@@ -8244,7 +8266,7 @@ def custom_skin_save_zoned(data_dir, name, zone_pre, base_img=None):
     """按分区倍率染底图并存为自制皮肤 PNG，返回 (ok, 名字或错误)。"""
     try:
         if base_img is None:
-            return (False, "缺底图，请从平台层传入猫图")
+            return (False, 'Missing background image, please pass cat image from platform layer')
         src = base_img.convert("RGBA")
         r, g, b, a = src.split()
         masks = skin_zone_masks(src)
@@ -8271,17 +8293,17 @@ def custom_skin_save_zoned(data_dir, name, zone_pre, base_img=None):
             except Exception:
                 pass
     except Exception as e:
-        return (False, "分区染色保存失败：%s" % e)
+        return (False, 'Zone coloring save failed: %s' % e)
 
 
 def skin_zone_checks():
-    pre = skin_zone_preset("三花", {"ears": (1.4, 0.7, 0.6)})
+    pre = skin_zone_preset('Tortoiseshell', {"ears": (1.4, 0.7, 0.6)})
     assert skin_zone_mult(pre, "ears") == (1.4, 0.7, 0.6)
     assert skin_zone_mult(pre, "body") == (1.0, 1.0, 1.0)
     code = skin_zone_share_code(pre)
     assert code.startswith(_V2_ZONE_PREFIX)
     back = skin_zone_import_code(code)
-    assert back["name"] == "三花" and back["z"]["ears"] == [1.4, 0.7, 0.6]
+    assert back["name"] == 'Tortoiseshell' and back["z"]["ears"] == [1.4, 0.7, 0.6]
     assert len(SKIN_ZONE_TEMPLATES) >= 4 and len(SKIN_ZONES) == 5
     return True
 
@@ -8289,25 +8311,25 @@ def skin_zone_checks():
 # ---------- 皮肤 3：材质手感（绒 / 瓷 / 果冻 / 玻璃 / 金属） ----------
 SKIN_MATERIALS = {
     "velvet": {
-        "label": "绒", "gloss": 0.0, "border": "#C9A06A",
-        "touch": ("摸起来软软的，像把云朵揉成一团～",
-                  "绒毛蹭到手心，暖暖的。", "呼噜声都变得毛茸茸了。")},
+        "label": 'Velvet', "gloss": 0.0, "border": "#C9A06A",
+        "touch": ('Soft to the touch, like a cloud rolled into a ball~',
+                  'Fur brushing against the palm feels warm.', 'Purring sounds become fluffy too.')},
     "porcelain": {
-        "label": "瓷", "gloss": 0.35, "border": "#7AA9D6",
-        "touch": ("叮～光滑得像刚出窑的小瓷猫。",
-                  "轻轻一摸，凉丝丝的釉面。", "别太用力呀，会磕出小缺角的。")},
+        "label": 'Porcelain', "gloss": 0.35, "border": "#7AA9D6",
+        "touch": ('Ding~ Smooth as a freshly fired small porcelain cat.',
+                  'A gentle touch makes the glaze feel cool and smooth.', "Don't press too hard, or you'll chip off little corners.")},
     "jelly": {
-        "label": "果冻", "gloss": 0.45, "border": "#E487A8",
-        "touch": ("咣啾～弹了一下，软乎乎回弹！",
-                  "手指陷进去又慢慢弹回来啦。", "甜甜的，晃起来还会抖三抖～")},
+        "label": 'Jelly', "gloss": 0.45, "border": "#E487A8",
+        "touch": ('Bonk~ It bounced back soft and fluffy!',
+                  'Fingers sink in then slowly spring back again.', 'Sweet, it shakes when swaying~')},
     "glass": {
-        "label": "玻璃", "gloss": 0.65, "border": "#8CC6D9",
-        "touch": ("透亮透亮的，光从耳朵尖漏过去了。",
-                  "叮铃～清脆得像碰了小玻璃杯。", "阳光下有一小片亮晶晶的反光。")},
+        "label": 'Glass', "gloss": 0.65, "border": "#8CC6D9",
+        "touch": ('Bright and clear, light leaks through the ear tips.',
+                  'Dingling~ Crisp like bumping a small glass cup.', 'A tiny patch of sparkling reflection under sunlight.')},
     "metal": {
-        "label": "金属", "gloss": 0.55, "border": "#B7A56A",
-        "touch": ("凉凉的，摸上去有一点沉甸甸。",
-                  "当～像敲了下小小铃铛。", "反光顺着尾巴滑了一圈。")},
+        "label": 'Metal', "gloss": 0.55, "border": "#B7A56A",
+        "touch": ('Cool to touch, feels a bit heavy.',
+                  'Dang~ Like tapping a tiny little bell.', 'Reflection slides down the tail in a circle.')},
 }
 SKIN_MATERIAL_ORDER = ("velvet", "porcelain", "jelly", "glass", "metal")
 
@@ -8320,7 +8342,7 @@ def skin_material(name, custom_tag=""):
     for k, v in SKIN_MATERIALS.items():
         if v["label"] in str(custom_tag or ""):
             return k
-    return _stable_pick(str(name or "团子"), list(SKIN_MATERIAL_ORDER))
+    return _stable_pick(str(name or 'Tuanzi'), list(SKIN_MATERIAL_ORDER))
 
 
 def material_touch_line(material, rng=None):
@@ -8370,9 +8392,9 @@ def material_gloss_image(img, material, strength=1.0):
 
 def skin_material_checks():
     assert len(SKIN_MATERIALS) == 5
-    assert skin_material("随便", "果冻") == "jelly"
-    assert skin_material("随便", "metal") == "metal"
-    assert skin_material("原色") == skin_material("原色")
+    assert skin_material('Random', 'Jelly') == "jelly"
+    assert skin_material('Random', "metal") == "metal"
+    assert skin_material('Original') == skin_material('Original')
     assert material_bubble_border("glass").startswith("#")
     assert material_touch_line("jelly") in SKIN_MATERIALS["jelly"]["touch"]
     im = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
@@ -8384,16 +8406,16 @@ def skin_material_checks():
 
 # ---------- 皮肤 4：收集里程碑实体化（相框 / 随机搭配） ----------
 MILESTONE_PERKS = (
-    {"at": 10, "key": "crest", "label": "初识徽章",
-     "desc": "图鉴页眉挂上初识徽章"},
-    {"at": 25, "key": "frame", "label": "收藏家相框",
-     "desc": "图鉴卡片换上双线相框"},
-    {"at": 50, "key": "random", "label": "衣橱随机搭配",
-     "desc": "可一键随机抽一套已点亮皮肤"},
-    {"at": 100, "key": "triple", "label": "衣橱三选一",
-     "desc": "随机搭配一次抽三套挑一套"},
-    {"at": 128, "key": "gold", "label": "全图鉴金框",
-     "desc": "图鉴卡片镀金描边与专属印章"},
+    {"at": 10, "key": "crest", "label": 'First meeting badge',
+     "desc": 'Hang first meeting badge on codex header'},
+    {"at": 25, "key": "frame", "label": 'Collector frame',
+     "desc": 'Swap codex cards for double-line frame'},
+    {"at": 50, "key": "random", "label": 'Random Outfit',
+     "desc": 'One-click random draw of a full set of already lit skins'},
+    {"at": 100, "key": "triple", "label": 'Closet choose three',
+     "desc": 'Randomly match once, draw three sets, pick one'},
+    {"at": 128, "key": "gold", "label": 'Full codex gold frame',
+     "desc": 'Codex card gilded outline and exclusive seal'},
 )
 
 
@@ -8405,15 +8427,15 @@ def milestone_perks(unlocked=0):
 def milestone_frame_style(unlocked=0):
     u = int(unlocked or 0)
     if u >= 128:
-        return {"name": "全图鉴金框", "border": "#D4A227", "width": 3,
-                "badge": "✦ 全图鉴"}
+        return {"name": 'Full codex gold frame', "border": "#D4A227", "width": 3,
+                "badge": '✦ Full Codex'}
     if u >= 25:
-        return {"name": "收藏家相框", "border": "#9A7B4F", "width": 2,
-                "badge": "★ 收藏家"}
+        return {"name": 'Collector frame', "border": "#9A7B4F", "width": 2,
+                "badge": '★ Collector'}
     if u >= 10:
-        return {"name": "初识徽章", "border": "#C9A06A", "width": 1,
-                "badge": "· 初识"}
-    return {"name": "素框", "border": "#D8C9AF", "width": 1, "badge": ""}
+        return {"name": 'First meeting badge', "border": "#C9A06A", "width": 1,
+                "badge": '· First Meeting'}
+    return {"name": 'Plain frame', "border": "#D8C9AF", "width": 1, "badge": ""}
 
 
 def wardrobe_random_pick(skin_names, unlocked=0, rng=None, count=1):
@@ -8468,19 +8490,19 @@ def relation_graph(modes, bonds=None):
 
 def relation_graph_text(graph):
     g = graph or {}
-    lines = ["「伙伴关系网」· %d 位在场，%d 条关系" %
+    lines = ['Partnership Network · %d present, %d relationships.' %
              (len(g.get("nodes") or []), len(g.get("edges") or []))]
     for e in (g.get("edges") or [])[:16]:
         na = next((n["name"] for n in g["nodes"] if n["mode"] == e["a"]), e["a"])
         nb = next((n["name"] for n in g["nodes"] if n["mode"] == e["b"]), e["b"])
-        lines.append("· %s ↔ %s：%s（%s）" %
+        lines.append('· %s ↔ %s: %s (%s)' %
                      (na, nb, e["label"], "+" if e["value"] > 0 else "") + str(e["value"]))
     if not g.get("edges"):
-        lines.append("大家还只是点头之交，多让它们一起聊聊天吧～")
+        lines.append('Everyone is just acquaintances yet; let them chat together more~')
     return "\n".join(lines)
 
 
-def draw_relation_graph(graph, width=520, cat_name="团子"):
+def draw_relation_graph(graph, width=520, cat_name='Tuanzi'):
     """PIL 绘制圆形关系图：暖色=投缘，冷色=拌嘴，节点大小按关系数。"""
     g = graph or {}
     nodes = g.get("nodes") or []
@@ -8488,7 +8510,7 @@ def draw_relation_graph(graph, width=520, cat_name="团子"):
     h = int(w * 0.82)
     img = Image.new("RGB", (w, h), "#FFFBF3")
     d = ImageDraw.Draw(img)
-    d.text((14, 10), "%s的伙伴关系网 · %d 位在场" % (cat_name, len(nodes)),
+    d.text((14, 10), "%s's companion network · %d present" % (cat_name, len(nodes)),
            fill="#5A4632")
     if not nodes:
         return img
@@ -8523,7 +8545,7 @@ def relation_graph_checks():
     assert len(g["nodes"]) == len(MODE_SKIN_UI_ORDER)
     assert any(e["value"] < 0 for e in g["edges"])
     txt = relation_graph_text(g)
-    assert "关系网" in txt and "拌嘴" in txt
+    assert 'Partnership Network' in txt and 'Quarrel' in txt
     img = draw_relation_graph({"nodes": g["nodes"][:3], "edges": g["edges"][:1]})
     assert img.width >= 320 and img.height > 100
     return True
@@ -8532,29 +8554,29 @@ def relation_graph_checks():
 # ---------- 伙伴 10：桌边小职责（值班表） ----------
 PARTNER_DUTIES = {
     "time": {
-        "label": "报时", "modes": ("power", "study", "code"),
-        "lines": ("现在是 %d 点啦，别忘了伸个懒腰～",
-                  "整点播报：%d 点，记得喝水哦。")},
+        "label": 'Time report', "modes": ("power", "study", "code"),
+        "lines": ("It's currently %d o'clock, don't forget to stretch~",
+                  "Hourly report: %d o'clock, remember to drink water.")},
     "weather": {
-        "label": "天气播报", "modes": ("weather", "nostalgia", "social"),
-        "lines": ("外面%s，出门记得看一眼天空～",
-                  "今天外面%s，我把窗边的风替你记下了。")},
+        "label": 'Weather broadcast', "modes": ("weather", "nostalgia", "social"),
+        "lines": ('Outside is %s, remember to check the sky when going out~',
+                  "Today outside is %s, I've recorded the wind by the window for you.")},
     "water": {
-        "label": "提醒喝水", "modes": ("kitchen", "counsel", "sleep"),
-        "lines": ("杯子空了哦，喝一口再忙嘛～",
-                  "水要温水，别又忘记啦。")},
+        "label": 'Remind to drink water', "modes": ("kitchen", "counsel", "sleep"),
+        "lines": ('The cup is empty, take a sip before being busy~',
+                  "Water needs to be warm, don't forget again.")},
     "night": {
-        "label": "守夜", "modes": ("sleep", "power", "nostalgia"),
-        "lines": ("夜深了，我替你守着桌角，放心睡～",
-                  "灯我调暗了一点，晚安。")},
+        "label": 'Watch night', "modes": ("sleep", "power", "nostalgia"),
+        "lines": ("It's late night, I'll guard the table corner for you, sleep peacefully~",
+                  'I dimmed the lights a bit, goodnight.')},
     "bento": {
-        "label": "便当管理", "modes": ("kitchen", "social", "study"),
-        "lines": ("便当盒我收好啦，下一顿还给你留着～",
-                  "小鱼干库存我数过了，够吃好几顿！")},
+        "label": 'Bento management', "modes": ("kitchen", "social", "study"),
+        "lines": ("I've packed away your bento box, I'll save it for your next meal~",
+                  "I've counted up the dried fish stock, enough to eat for several meals!")},
     "mood": {
-        "label": "心情看护", "modes": ("counsel", "rant", "writing"),
-        "lines": ("今天辛苦了，把不开心都交给我吧～",
-                  "要不要先歇三分钟，我陪你发会儿呆。")},
+        "label": 'Mood care', "modes": ("counsel", "rant", "writing"),
+        "lines": ('You worked hard today, hand over all unhappiness to me~',
+                  "Want to rest for three minutes first, I'll accompany you in a moment of stillness.")},
 }
 
 
@@ -8577,13 +8599,13 @@ def partner_duty_assign(modes, rng=None):
 
 
 def partner_duty_roster(assigned):
-    lines = ["「桌边值班表」"]
+    lines = ['Desk duty schedule']
     for m, k in (assigned or {}).items():
         info = PARTNER_DUTIES.get(k)
         if info:
             lines.append("· %s → %s" % (partner_mask_name(m), info["label"]))
     if len(lines) == 1:
-        lines.append("还没有伙伴值班，先召唤几只吧～")
+        lines.append('No companion on duty yet, summon a few first~')
     return "\n".join(lines)
 
 
@@ -8612,12 +8634,12 @@ def partner_duty_due(assigned, hour=None, weather="", mood="", rng=None):
             hit = True
         elif k == "bento" and hr in (11, 17):
             hit = True
-        elif k == "mood" and mood in ("委屈", "饿慌", "难过"):
+        elif k == "mood" and mood in ('Upset', 'Hungry', 'Sad'):
             hit = True
         if hit:
             tpl = r.choice(info["lines"])
             if "%s" in tpl:
-                line = tpl % (weather or "天气多变")
+                line = tpl % (weather or 'Weather changes often')
             elif "%d" in tpl:
                 line = tpl % hr
             else:
@@ -8630,9 +8652,9 @@ def partner_duty_due(assigned, hour=None, weather="", mood="", rng=None):
 def partner_duty_checks():
     a = partner_duty_assign(list(MODE_SKIN_UI_ORDER))
     assert len(a) == len(MODE_SKIN_UI_ORDER)
-    assert "桌边值班表" in partner_duty_roster(a)
-    d = partner_duty_due({"weather": "weather"}, hour=14, weather="小雨")
-    assert len(d) == 1 and "小雨" in d[0]["line"]
+    assert 'desk duty' in partner_duty_roster(a).lower()
+    d = partner_duty_due({"weather": "weather"}, hour=14, weather='Light Rain')
+    assert len(d) == 1 and 'Light Rain' in d[0]["line"]
     d2 = partner_duty_due({"power": "time"}, hour=21)
     assert len(d2) == 1 and "21" in d2[0]["line"]
     return True
@@ -8640,11 +8662,11 @@ def partner_duty_checks():
 
 # ---------- 伙伴 11：出差 / 串门旅行 ----------
 TRIP_DESTINATIONS = (
-    "窗台花市", "楼下面包店", "隔壁阳台", "书架第二层",
-    "街角邮筒", "雨后的小花园", "便利店的暖光柜台",
+    'Windowsill flower market', 'Bakery downstairs', "Neighbor's balcony", 'Second shelf of bookcase',
+    'Mailbox at the street corner', 'Little garden after rain', 'Warm light counter at convenience store',
 )
-TRIP_SOUVENIRS = ("一枚亮晶晶的扣子", "花瓣书签", "小鱼干碎屑",
-                  "拍立得小照片", "一张手写小纸条", "一粒玻璃弹珠")
+TRIP_SOUVENIRS = ('A shiny button', 'Petal bookmark', 'Dried fish crumbs',
+                  'Instant photo', 'Handwritten note', 'Glass marble')
 
 
 def partner_trip_start(mode, now=None, rng=None, duration=180):
@@ -8691,8 +8713,8 @@ def partner_trip_finish(trips, now=None, bonds=None, rng=None):
         events.append({
             "mode": mode,
             "name": name,
-            "text": "%s从「%s」回来了，带回%s，关系 +%d～" %
-                    (name, v.get("dest", "外面"), v.get("souvenir", "小礼物"), delta),
+            "text": '%s returned from "%s", bringing back %s, relationship +%d~.' %
+                    (name, v.get("dest", 'Outside'), v.get("souvenir", 'Small gift'), delta),
             "souvenir": v.get("souvenir", ""),
             "bond_delta": delta,
         })
@@ -8713,14 +8735,14 @@ def partner_trip_checks():
     assert len(away) == 1 and not ready
     left, ev = partner_trip_finish(trips, now=t0 + 200, bonds=ow_initial_bonds())
     assert not left and len(ev) == 1
-    assert "回来了" in ev[0]["text"] and ev[0]["bond_delta"] > 0
+    assert 'returned' in ev[0]["text"].lower() and ev[0]["bond_delta"] > 0
     assert len(TRIP_DESTINATIONS) >= 5 and len(TRIP_SOUVENIRS) >= 5
     return True
 
 
 # ---------- 伙伴 12：合影与专属称呼 ----------
 ADDRESS_BY_TIER = (
-    "喂，你", "主人", "我的搭子", "最亲的人",
+    'Hey, you', 'Master', 'My buddy', 'Dearest person',
 )
 
 
@@ -8730,9 +8752,9 @@ def partner_form_of_address(mode, bond=0):
     tier = max(0, min(len(ADDRESS_BY_TIER) - 1, int(tier)))
     base = ADDRESS_BY_TIER[tier]
     suffix = {
-        "sleep": "（晚安搭子）", "weather": "（看天的人）",
-        "kitchen": "（投喂官）", "code": "（debug 搭档）",
-        "rant": "（树洞）", "nostalgia": "（旧时光）",
+        "sleep": '(Goodnight partner)', "weather": ' (Sky Watcher)',
+        "kitchen": '(Feeder official)', "code": '(debug partner)',
+        "rant": '(Tree hole)', "nostalgia": '(Old times)',
     }.get(mode, "")
     return base + suffix
 
@@ -8741,17 +8763,17 @@ def partner_address_line(mode, bond, text):
     return "%s：%s" % (partner_form_of_address(mode, bond), str(text))
 
 
-def partner_photo_caption(modes, title="伙伴合影", days_together=1):
+def partner_photo_caption(modes, title='Companion Group Photo', days_together=1):
     names = [partner_mask_name(m) for m in (modes or [])
              if m in MODE_SKIN_UI_ORDER]
     if not names:
-        return "「%s」· 桌边还空着，先召唤几只伙伴吧～" % title
-    return "「%s」· %s 和团子在一起的第 %d 天" % (
-        title, "、".join(names[:8]), max(1, int(days_together or 1)))
+        return '%s" · The desk side is still empty; summon a few companions first~.' % title
+    return '%s" · %s and Tuanzi together on day %d.' % (
+        title, ", ".join(names[:8]), max(1, int(days_together or 1)))
 
 
 def draw_partner_group_photo(modes, cat_img=None, bonds=None, width=720,
-                             title="伙伴合影", days_together=1):
+                             title='Companion Group Photo', days_together=1):
     """把在场伙伴与主猫排成一张合影 PNG（含称呼与标题）。"""
     return _draw_group_photo_impl(modes, cat_img=cat_img, bonds=bonds,
                                   width=width, title=title,
@@ -8759,14 +8781,14 @@ def draw_partner_group_photo(modes, cat_img=None, bonds=None, width=720,
 
 
 def _draw_group_photo_impl(modes, cat_img=None, bonds=None, width=720,
-                           title="伙伴合影", days_together=1):
+                           title='Companion Group Photo', days_together=1):
     ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER][:10]
     w = max(420, int(width))
     h = 300
     img = Image.new("RGB", (w, h), "#FFF8EC")
     d = ImageDraw.Draw(img)
     d.rectangle((10, 10, w - 10, h - 10), outline="#D0A96A", width=2)
-    d.text((22, 18), "「%s」· 相伴第 %d 天" % (title, max(1, int(days_together or 1))),
+    d.text((22, 18), "'%s' · Day %d together" % (title, max(1, int(days_together or 1))),
            fill="#5A4632")
     # 主猫居中偏右，伙伴环绕
     if cat_img is not None:
@@ -8790,16 +8812,16 @@ def _draw_group_photo_impl(modes, cat_img=None, bonds=None, width=720,
                   fill="#F5E4C8", outline="#9A7B4F", width=2)
         d.text((x - 20, y - 5), name[:4], fill="#4A3725")
         d.text((x - 34, y + 30), addr[:8], fill="#9A7B4F")
-    d.text((22, h - 34), "—— 团子与面具伙伴们留影", fill="#9A7B4F")
+    d.text((22, h - 34), '— Photos of Tuanzi and Persona Mask companions —', fill="#9A7B4F")
     return img
 
 
 def partner_photo_checks():
     a = partner_form_of_address("weather", 0)
     b = partner_form_of_address("weather", 100)
-    assert a != b and "看天的人" in partner_form_of_address("weather", 10)
-    assert partner_address_line("weather", 10, "你好").startswith("主人")
-    assert "团子" in partner_photo_caption(["weather", "sleep"], days_together=5)
+    assert a != b and 'Sky Watcher' in partner_form_of_address("weather", 10)
+    assert partner_address_line("weather", 10, 'Hello').startswith('Master')
+    assert 'Tuanzi' in partner_photo_caption(["weather", "sleep"], days_together=5)
     img = _draw_group_photo_impl(["weather", "sleep"], width=520, days_together=5)
     assert img.width == 520 and img.height == 300
     return True

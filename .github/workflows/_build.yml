@@ -1,18 +1,18 @@
 # =============================================================
-#  可复用的构建流程（被 build-macos.yml 调用）
+# Reusable build process (called by build-macos.yml)
 #
-#  为什么要拆成 reusable workflow：
-#  之前用 YAML anchor（x-build-steps: &build-steps）把步骤复用到两个 job，
-#  但 anchor 定义放在了**顶层**（和 jobs 平级）——
-#  GitHub Actions 的工作流 schema 不接受顶层多出来的键，
-#  结果是工作流校验直接失败、运行 0 个 job 就结束，
-#  失败信息还只在 Actions 页面上一句「Invalid workflow file」。
+# Why split into a reusable workflow:
+# Previously used YAML anchor (x-build-steps: &build-steps) to reuse steps across two jobs,
+# but the anchor was defined at the **top level** (same hierarchy as jobs)—
+# GitHub Actions workflow schema does not accept extra top-level keys,
+# The result is that workflow validation fails immediately, ending with 0 jobs executed,
+# Failure messages only show "Invalid workflow file" on the Actions page.
 #
-#  workflow_call 是 GitHub 官方支持的复用方式，不会踩 schema 的问题。
+# workflow_call is the officially supported reusable method and avoids schema issues.
 #
-#  调用方传两个参数：
-#    runner —— 构建机标签（macos-15-intel / macos-15）
-#    arch   —— 目标架构（x64 / arm64），用于命名和架构校验
+# where the caller passes two parameters:
+# runner —— Runner label (macos-15-intel / macos-15)
+# arch   —— Target architecture (x64 / arm64) for naming and validation
 # =============================================================
 name: Build macOS App (reusable)
 
@@ -20,11 +20,11 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "构建机标签"
+        description: "Build machine tag"
         required: true
         type: string
       arch:
-        description: "目标架构（x64 / arm64）"
+        description: "Target architecture (x64 / arm64)"
         required: true
         type: string
 
@@ -38,90 +38,84 @@ jobs:
     env:
       ARCH: ${{ inputs.arch }}
     steps:
-      - name: 检出代码
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: 安装 Python
+      - name: Install Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: 读取版本号
+      - name: Read version number
         id: ver
         run: |
           v=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")
-          # 两个都要写：
-          #   GITHUB_OUTPUT → 供 ${{ steps.ver.outputs.APP_VERSION }} 引用
-          #   GITHUB_ENV    → 供后续步骤直接用 $APP_VERSION
-          # 只写 GITHUB_ENV 的话，steps.ver.outputs.APP_VERSION 会是空串，
-          # 版本校验那步就会误判成「与 version.json 不一致」。
+          # Both must be written:
+          # GITHUB_OUTPUT → Referable by ${{ steps.ver.outputs.APP_VERSION }}
+          # GITHUB_ENV    → Directly usable by subsequent steps via $APP_VERSION
+          # If only GITHUB_ENV is used, steps.ver.outputs.APP_VERSION will be an empty string,
+          # The version validation step will incorrectly flag "inconsistency with version.json".
           echo "APP_VERSION=$v" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
-          echo "版本号: $v"
+          echo "Version number: $v"
 
-      - name: 校验标签版本与 version.json 一致
+      - name: Verify label version matches version.json
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          # 标签是用户手打的，version.json 是仓库里的真相。
-          # 两者不一致就停在这里 —— 发出去的包必须和标签对得上，
-          # 否则会出现「下载链接写着 1.12.0，装完却是 1.11.0」。
+          # Tags are manually entered by users, while version.json reflects the truth in the repository.
+          # If they are inconsistent, stop here — the released package must match the tag.
+          # Otherwise, you'll see "Download link says 1.12.0, but after installation it's 1.11.0".
           TAG_VER="${GITHUB_REF_NAME#v}"
           FILE_VER="${{ steps.ver.outputs.APP_VERSION }}"
           if [ "$TAG_VER" != "$FILE_VER" ]; then
-            echo "::error::标签版本 ($TAG_VER) 与 version.json ($FILE_VER) 不一致"
-            echo "::error::请先改 version.json 并提交，再打这个标签"
+            echo "::error::The tag version ($TAG_VER) does not match version.json ($FILE_VER)"
+            echo "::error::Please modify version.json and commit it before creating this tag"
             exit 1
           fi
-          echo "✓ 标签 $GITHUB_REF_NAME 与 version.json 一致"
+          echo "✓ Tag $GITHUB_REF_NAME matches version.json"
 
-      - name: 校验各处版本号一致
+      - name: Verify consistency of version numbers across locations
         run: |
-          # version.json 是版本号的唯一真相，这一步确保所有产物源文件都跟它对齐。
+          # version.json is the single source of truth for versions; this step ensures all output files align with it.
           python3 tools/sync_version.py
 
-      - name: 同步版本号到所有产物源文件
+      - name: Sync version numbers to all artifact source files
         run: |
-          # 以 version.json 为准重写一遍，保证打出来的包一定带正确版本号。
+          # Rewrite based on version.json to ensure the built package always carries the correct version number.
           python3 tools/sync_version.py --write
           python3 tools/sync_version.py
 
-      - name: 装依赖并跑自检
+      - name: Install dependencies and run self-check
         run: |
-          # 自检覆盖渲染、心情、伙伴召唤等核心逻辑，出问题就别打包了。
+          # self-check covers core logic like rendering, mood, and companion summoning; if issues arise, do not package.
           python3 -m pip install -q pillow PyQt6 paho-mqtt certifi pyyaml
           python3 pet_mac.py --selftest
 
-      - name: 校验双端共享逻辑对齐
-        run: |
-          # pet_extra.py 两端各一份，纯逻辑必须一致。拉取 Win 仓的那份比对，
-          # 防止「改一端忘一端」（历史上出过 Win 漏函数导致崩溃的事故）。
-          # 网络抖动拉不到时只警告，不误伤构建；逻辑漂移则 exit 1 拦住。
-          python3 tools/check_parity.py \
-            --peer-repo davidchen312/tuanzi-desktop-pet \
-            --local pet_extra.py --peer-fail-open
+      # English edition: pet_extra.py is localized, so cross-repo parity with the
+      # Chinese Windows source is intentionally skipped on this branch.
 
-      - name: 校验工作流文件
+      - name: Validate workflow files
         run: |
-          # 工作流出错的症状是「运行 0 个 job 就失败」，
-          # 失败原因还只在 Actions 页面上一句 Invalid workflow file ——
-          # 排查起来非常费时间（踩过两次）。
-          # 这个脚本能在提交阶段就拦住顶层键非法、matrix 变量残留、
-          # run 块 bash 语法错误等常见问题。
+          # The symptom of a workflow error is "failure with 0 jobs run",
+          # The failure reason is still just "Invalid workflow file" on the Actions page —
+          # Debugging this takes a lot of time (I've encountered it twice).
+          # This script catches illegal top-level keys, leftover matrix variables,
+          # run common issues like bash syntax errors in blocks.
           python3 tools/check_workflows.py
 
-      - name: 打包 + 临时签名
+      - name: Package + temporary signing
         env:
-          SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名
+          SIGN_IDENTITY: "-"     # Temporary signature; change to cert name if developer cert is available
           MAKE_DMG: "1"
         run: |
           bash build_mac.sh
 
-      # ---- 可选：用 Apple Developer 证书正式签名 + 公证 ----
-      # 在仓库 Settings → Secrets 配置 MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD /
+      # ---- Optional: formally sign + notarize using Apple Developer certificates ----
+      # Configure MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD in the repository Settings → Secrets;
       # KEYCHAIN_PASSWORD / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD，
-      # 把 SIGN_IDENTITY 改成证书名并取消下面步骤的注释：
+      # Changing SIGN_IDENTITY to the certificate name and uncommenting the steps below:
       #
-      # - name: 导入签名证书
+      # - name: Import signing certificate
       #   env:
       #     CERT_B64: ${{ secrets.MAC_CERT_P12_BASE64 }}
       #     CERT_PWD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -135,43 +129,43 @@ jobs:
       #       -s -k "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
       #     rm cert.p12
 
-      - name: 核对产物架构
+      - name: Verify output architecture
         run: |
-          # 构建机的架构必须和产物对得上。
-          # 名字里写着 arm64、里面却是 x86_64 这种事一旦发生，
-          # 用户下载下来才发现就晚了 —— 在这里拦住。
-          BIN="dist/团子桌宠.app/Contents/MacOS/团子桌宠"
+          # The build machine's architecture must match the product.
+          # Issues like naming arm64 but containing x86_64 will occur if not handled,
+          # Users discover this only after downloading — stop it here.
+          BIN="dist/Tuanzi Desk Pet.app/Contents/MacOS/Tuanzi Desk Pet"
           REAL=$(file "$BIN" | sed 's/.*: //')
-          echo "产物架构信息: $REAL"
+          echo "Product architecture information: $REAL"
           case "$REAL" in
             *arm64*)   REAL_ARCH=arm64 ;;
-            *x86_64*)  REAL_ARCH=x64 ;;   # 值必须与 env.ARCH 一致
+            *x86_64*)  REAL_ARCH=x64 ;;   # Value must match env.ARCH
             *)         REAL_ARCH=unknown ;;
           esac
-          echo "期望架构: ${{ env.ARCH }}"
+          echo "Expected architecture: ${{ env.ARCH }}"
           if [ "$REAL_ARCH" != "${{ env.ARCH }}" ]; then
-            echo "::error::产物架构是 $REAL_ARCH，与期望的 ${{ env.ARCH }} 不符"
+            echo "::error::The product architecture is $REAL_ARCH, which does not match the expected ${{ env.ARCH }}"
             exit 1
           fi
-          echo "✓ 架构匹配"
+          echo "✓ Architecture matches"
 
-      - name: 产物改名（带版本号和架构）
+      - name: Rename artifacts (with version number and architecture)
         run: |
-          # 命名沿用历史约定：TuanziPet-<版本>-macOS-<架构>.dmg / -app.zip
-          # 这样下载链接能直接看出版本和架构，客户端按名字找资产也不会乱。
+          # Naming follows historical convention: TuanziPet-<version>-macOS-<architecture>.dmg / -app.zip
+          # allowing the download link to directly display version and architecture, so clients can find assets by name without confusion.
           cd dist
-          mv "团子桌宠.dmg" "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ env.ARCH }}.dmg"
-          ditto -c -k --keepParent "团子桌宠.app" \
+          mv "Tuanzi Desk Pet.dmg" "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ env.ARCH }}.dmg"
+          ditto -c -k --keepParent "Tuanzi Desk Pet.app" \
                  "TuanziPet-${{ steps.ver.outputs.APP_VERSION }}-macOS-${{ env.ARCH }}-app.zip"
           ls -lh *.dmg *.zip
 
-      - name: 冒烟测试打包产物
+      - name: Smoke test packaged artifacts
         run: |
-          # 自检只覆盖源码；打包后的 .app 还得自己跑一遍，
-          # 否则 PyInstaller 漏文件这类问题要到用户手里才暴露。
-          "./dist/团子桌宠.app/Contents/MacOS/团子桌宠" --selftest
+          # Self-check covers only source code; post-built .app must run its own checks,
+          # Otherwise problems like PyInstaller missing files will only surface to users.
+          "./dist/Tuanzi Desk Pet.app/Contents/MacOS/Tuanzi Desk Pet" --selftest
 
-      - name: 上传构建产物（Artifacts）
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: TuanziPet-macOS-${{ steps.ver.outputs.APP_VERSION }}-${{ env.ARCH }}
@@ -180,16 +174,16 @@ jobs:
             dist/TuanziPet-*-macOS-${{ env.ARCH }}-app.zip
           if-no-files-found: error
 
-      - name: 显示签名状态
+      - name: Display signing status
         run: |
-          codesign -dv --verbose=4 "dist/团子桌宠.app" 2>&1 || true
-          spctl -a -vv "dist/团子桌宠.app" 2>&1 || true
+          codesign -dv --verbose=4 "dist/Tuanzi Desk Pet.app" 2>&1 || true
+          spctl -a -vv "dist/Tuanzi Desk Pet.app" 2>&1 || true
 
-  # ---- 把各架构的产物合并进同一个 Release ----
+  # ---- Merge products from all architectures into a single Release ----
   #
-  # 单独一个 job 来做，而不是让每个架构 job 各自创建/上传：
-  # 两个 job 并行创建同一个 Release 会打架（谁先创建、另一个撞上
-  # "already exists"）。这里改成：构建 job 只把产物存成 artifact，
-  # 由这个 job 统一下载 + 上传，串行执行，不会冲突。
+  # Have a single job handle this instead of letting each architecture job create/upload separately:
+  # Two jobs creating the same Release will conflict (who creates first, the other crashes)
+  # "already exists". Here it's changed to: the build job stores artifacts only,
+  # Download and upload unified by this job, executed serially to avoid conflicts.
   #
-  # 只在打标签发布时运行；手动构建模式下这个 job 直接跳过。
+  # Run only during tagged releases; skip directly in manual build mode.

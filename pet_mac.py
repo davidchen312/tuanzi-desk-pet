@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.16"
+APP_VERSION = "2.8.17"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -12229,6 +12229,36 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._save_roster()
             return added
 
+        def restore(self) -> int:
+            """启动时按 roster.json 唤回上次在场的伙伴（v2.8.17）。
+
+            此前 Qt 版只写名单、启动时不读，导致重启或全新安装后
+            伙伴面板提示「还没有伙伴」。这里只恢复合法皮肤、去重、
+            修掉旧档误写的「团子」名，并按 MAX_PARTNERS 截断。
+            """
+            if getattr(self.host, "uitest", False):
+                return 0
+            entries = pet_extra.partner_restore_entries(
+                DATA_DIR, self.available_skins())
+            if not entries:
+                return 0
+            added = self.summon([e["skin"] for e in entries])
+            for e in entries:
+                pcore = self.cores.get(e["skin"])
+                if pcore is None:
+                    continue
+                if not getattr(pcore, "name", "") or pcore.name == "团子":
+                    pcore.name = e["name"]
+                    pcore.state["name"] = e["name"]
+                    pcore.save_state()
+                    pwin = self.wins.get(e["skin"])
+                    if pwin is not None:
+                        pwin.setWindowTitle("团子伙伴 · %s" % e["name"])
+            self.roster = [{"skin": s, "name": getattr(c, "name", "")}
+                           for s, c in self.cores.items()]
+            self._save_roster()
+            return added
+
         def _create(self, skin: str) -> bool:
             """真正建一只新伙伴。"""
             try:
@@ -13908,59 +13938,43 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     # v1.15.0：把「在场伙伴名单」注入 core，开局时作为 AI 玩家一起玩
     core.companion_provider = partners.game_companions
 
-    # v2.8.15：迁移旧版伙伴存档里误写成「团子」的名字
+    # v2.8.15 / v2.8.17：迁移旧版伙伴存档里误写成「团子」的名字，
+    # 并从 roster.json 唤回上次在场的伙伴（只碰合法伙伴状态文件，
+    # 跳过旧 Win32 版共用 partners 目录里的 bond.json 等）。
     def _migrate_partner_names():
         if uitest:
             return
         try:
-            pdir = os.path.join(DATA_DIR, "partners")
-            if not os.path.isdir(pdir):
-                return
-            files = sorted(f for f in os.listdir(pdir)
-                           if f.endswith(".json") and f != "roster.json")
-            taken = []
-            for fn in files:
-                try:
-                    with open(os.path.join(pdir, fn), encoding="utf-8") as f:
-                        d = json.load(f)
-                    if isinstance(d, dict):
-                        nm = str(d.get("name") or "")
-                        if nm and nm != "团子":
-                            taken.append(nm)
-                except Exception:
-                    pass
+            files = pet_extra.legacy_partner_state_files(
+                DATA_DIR, partners.available_skins())
+            taken = [str(d.get("name") or "") for _s, _p, d in files
+                     if str(d.get("name") or "") and d.get("name") != "团子"]
             changed = 0
-            for fn in files:
-                path = os.path.join(pdir, fn)
-                try:
-                    with open(path, encoding="utf-8") as f:
-                        d = json.load(f)
-                    if not isinstance(d, dict):
-                        continue
-                    nm = str(d.get("name") or "")
-                    if nm == "团子" and not d.get("name_manual"):
-                        skin = os.path.splitext(fn)[0]
-                        mode = str(d.get("partner_mode")
-                                   or d.get("ai_mode") or "")
-                        if mode == "chat":
-                            mode = ""
-                        fixed = pet_extra.repair_partner_name(
-                            skin, nm, taken=taken, mode=mode)
-                        d["name"] = fixed
-                        tmp = path + ".tmp"
-                        with open(tmp, "w", encoding="utf-8") as f:
-                            json.dump(d, f, ensure_ascii=False, indent=2)
-                        os.replace(tmp, path)
-                        taken.append(fixed)
-                        changed += 1
-                except Exception:
-                    pass
+            for skin, path, d in files:
+                nm = str(d.get("name") or "")
+                if nm == "团子" and not d.get("name_manual"):
+                    mode = str(d.get("partner_mode")
+                               or d.get("ai_mode") or "")
+                    if mode == "chat":
+                        mode = ""
+                    fixed = pet_extra.repair_partner_name(
+                        skin, nm, taken=taken, mode=mode)
+                    d["name"] = fixed
+                    tmp = path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(d, f, ensure_ascii=False, indent=2)
+                    os.replace(tmp, path)
+                    taken.append(fixed)
+                    changed += 1
             if changed:
                 print("  migrated partner names:", changed)
         except Exception:
             pass
 
     _migrate_partner_names()
+    _restored = partners.restore()
+    if _restored:
+        print("  restored partners from roster:", _restored)
 
     # ---------- v1.17.0 多猫群聊派发 ----------
     def group_chat_dispatch(user_text):
@@ -15933,6 +15947,8 @@ def _selftest_body():
             "陪伴周报", "离屏梦境", "领养证书", "HSL 染色工坊",
             "低刺激模式"} <= _v2813_cat
     print("  v2.8.13 checks: 节气/收音机/排班/漫画/周报/手势/染色/梦境/传染/低刺激/证书/关系图配色 OK")
+    assert pet_extra.v2817_checks()
+    print("  v2.8.17 checks: 伙伴名单启动恢复 + 旧档迁移安全扫描 OK")
 
 
 def _write_reset_state():

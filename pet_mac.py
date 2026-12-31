@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.13"
+APP_VERSION = "2.8.14"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -9959,10 +9959,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 pass
             return pet_extra.ow_initial_bonds()
 
-        def show_relation_graph(self):
-            """v2.8.11 / v2.8.13：伙伴关系网可视化（节点用伙伴实际毛色）。"""
-            _modes = self._active_partner_modes()
-            _colors = {}
+        def _active_partner_entries(self):
+            """v2.8.14：逐只收集在场伙伴（含普通毛色伙伴），供关系图建节点。
+
+            旧版只按人格面具模式去重，导致召唤的普通毛色伙伴全被过滤掉。
+            """
+            _out = []
             try:
                 for _r in (getattr(partners, "roster", []) or []):
                     if not isinstance(_r, dict):
@@ -9971,16 +9973,24 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     _pc = partners.cores.get(_skin) if _skin else None
                     if _pc is None:
                         continue
-                    _pm = (getattr(_pc, "partner_mode", "")
-                           or getattr(_pc, "ai_mode", ""))
-                    if _pm not in pet_extra.MODE_SKIN_UI_ORDER:
-                        continue
+                    _pm = getattr(_pc, "partner_mode", "") or ""
+                    if _pm not in pet_extra.MODE_SKIN_UI_ORDER or _pm == "chat":
+                        _pm = ""
                     _fb = tuple(getattr(_pc, "pet_color", (230, 166, 92)))
-                    _colors[_pm] = pet_extra.skin_color(_skin, SKINS, _fb)
+                    _col = pet_extra.skin_color(_skin, SKINS, _fb)
+                    _name = (getattr(_pc, "name", "")
+                             or _r.get("name") or _skin)
+                    _out.append({"id": _skin, "name": _name,
+                                 "mode": _pm, "color": _col})
             except Exception:
                 pass
+            return _out
+
+        def show_relation_graph(self):
+            """v2.8.11 / v2.8.13 / v2.8.14：在场伙伴关系网（节点＝伙伴毛色）。"""
+            _entries = self._active_partner_entries()
             _g = pet_extra.relation_graph(
-                _modes, self._load_ow_bonds(), _colors)
+                [], self._load_ow_bonds(), entries=_entries)
             _img = pet_extra.draw_relation_graph(
                 _g, width=560, cat_name=self.core.name, show_colors=True)
             dlg = QDialog(self if self.isVisible() else None)

@@ -24,7 +24,7 @@ set -euo pipefail
 
 APP_NAME="团子桌宠"
 BUNDLE_ID="com.deskcat.pet"
-APP_VERSION="2.8.17"
+APP_VERSION="2.8.18"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -97,6 +97,8 @@ python -m PyInstaller \
     --icon "$ROOT/build/app.icns" \
     --osx-bundle-identifier "$BUNDLE_ID" \
     --add-data "$ROOT/assets:assets" \
+    --add-data "$ROOT/orig_partners/assets:orig_partners/assets" \
+    --hidden-import orig_partners.qt_app \
     --distpath dist \
     --workpath build/pyi \
     --specpath build \
@@ -116,6 +118,26 @@ PLIST="$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Delete :NSHighResolutionCapable" "$PLIST" >/dev/null 2>&1 || true
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$PLIST"
 ok "Info.plist 已配置（无 Dock 图标、支持 Retina）"
+
+# -------------------------------------------------------------
+info "4.5/6 整合绵绵羊（Swift + WebKit 独立伙伴）"
+# -------------------------------------------------------------
+SHEEP_DIR="$ROOT/mianmianyang"
+if [ -x /usr/bin/swiftc ] && [ -f "$SHEEP_DIR/build.sh" ]; then
+    (cd "$SHEEP_DIR" && bash build.sh) >/dev/null 2>&1 && \
+        ok "绵绵羊已按当前架构编译" || warn "绵绵羊重编失败，沿用内置 app"
+fi
+if [ -d "$SHEEP_DIR/绵绵羊.app" ]; then
+    rm -rf "$APP/Contents/Resources/绵绵羊.app"
+    ditto "$SHEEP_DIR/绵绵羊.app" "$APP/Contents/Resources/绵绵羊.app"
+    if [ "$SIGN_IDENTITY" = "-" ]; then
+        codesign --force --deep --sign - "$APP/Contents/Resources/绵绵羊.app" >/dev/null 2>&1 || true
+    elif [ -n "$SIGN_IDENTITY" ]; then
+        codesign --force --timestamp --options runtime \
+                 --sign "$SIGN_IDENTITY" "$APP/Contents/Resources/绵绵羊.app" >/dev/null 2>&1 || true
+    fi
+    ok "绵绵羊已嵌入主 App（右键「伙伴 → 🐑 绵绵羊」启动）"
+fi
 
 # -------------------------------------------------------------
 info "5/6 代码签名（${SIGN_IDENTITY}）"

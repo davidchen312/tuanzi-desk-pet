@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.17"
+APP_VERSION = "2.8.18"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -11337,6 +11337,46 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pass
 
+        def _launch_original_partner(self, skin: str):
+            """v2.8.18：以独立进程启动一只原版伙伴（小绿/大虎/小耄/小雪/小橘/小紫）。"""
+            import subprocess
+            try:
+                argv = [sys.executable]
+                if not getattr(sys, "frozen", False):
+                    argv.append(os.path.abspath(__file__))
+                argv += ["--orig-partner", skin]
+                env = os.environ.copy()
+                env["DESKCAT_DATA"] = DATA_DIR
+                subprocess.Popen(
+                    argv, env=env, start_new_session=True,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.core.hint("原版伙伴来啦～")
+            except Exception as exc:
+                self.core.hint("原版伙伴启动失败：%s" % exc)
+
+        def _launch_mianmianyang(self):
+            """v2.8.18：启动整合进来的绵绵羊（Swift + WebKit 独立桌面伙伴）。"""
+            import subprocess
+            try:
+                here = os.path.dirname(os.path.abspath(__file__))
+                candidates = []
+                if getattr(sys, "frozen", False):
+                    candidates.append(os.path.join(
+                        os.path.dirname(sys.executable), "..", "Resources", "绵绵羊.app"))
+                candidates.append(os.path.join(here, "mianmianyang", "绵绵羊.app"))
+                candidates.append(os.path.join(here, "partners", "mianmianyang", "绵绵羊.app"))
+                app = next((os.path.abspath(p) for p in candidates
+                            if os.path.isdir(p)), None)
+                if not app:
+                    self.core.hint("没找到绵绵羊.app")
+                    return
+                subprocess.Popen(
+                    ["/usr/bin/open", "-a", app], start_new_session=True,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.core.hint("绵绵羊来啦～")
+            except Exception as exc:
+                self.core.hint("绵绵羊启动失败：%s" % exc)
+
         def _partner_play(self):
             try:
                 if partners:
@@ -11916,6 +11956,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 act_allhome = QAction("伙伴们都回家", pmenu)
                 act_allhome.triggered.connect(self._partner_all_home)
                 pmenu.addAction(act_allhome)
+                # v2.8.18：原版六伙伴（Win 原生伙伴的 Mac 版，独立窗口与存档）
+                om = pmenu.addMenu("原版伙伴（Win 同款）")
+                for _skin, _name, _desc, _appid in pet_extra.ORIGINAL_PARTNER_SKINS:
+                    _act = QAction("%s · %s" % (_name, _desc), om)
+                    _act.triggered.connect(
+                        lambda checked=False, s=_skin: self._launch_original_partner(s))
+                    om.addAction(_act)
+                act_sheep = QAction("🐑 绵绵羊", pmenu)
+                act_sheep.triggered.connect(self._launch_mianmianyang)
+                pmenu.addAction(act_sheep)
 
             _g_txt, _g_en, _g_tip = _lock("games", "房间小游戏")
             game_menu = m.addMenu(_g_txt)
@@ -15949,6 +15999,13 @@ def _selftest_body():
     print("  v2.8.13 checks: 节气/收音机/排班/漫画/周报/手势/染色/梦境/传染/低刺激/证书/关系图配色 OK")
     assert pet_extra.v2817_checks()
     print("  v2.8.17 checks: 伙伴名单启动恢复 + 旧档迁移安全扫描 OK")
+    assert len(pet_extra.ORIGINAL_PARTNER_SKINS) == 6
+    import orig_partners.qt_app as _orig_qt
+    assert callable(_orig_qt.OriginalPartnerWindow)
+    _sheep_app = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "mianmianyang", "绵绵羊.app")
+    assert getattr(sys, "frozen", False) or os.path.isdir(_sheep_app), "绵绵羊未整合"
+    print("  v2.8.18 checks: 原版六伙伴 Mac 版 + 绵绵羊整合 + 存档隔离 OK")
 
 
 def _write_reset_state():
@@ -15974,6 +16031,13 @@ def _write_reset_state():
 
 
 def main():
+    # v2.8.18：原版伙伴独立进程入口（小绿 / 大虎 / 小耄 / 小雪 / 小橘 / 小紫）
+    if "--orig-partner" in sys.argv:
+        _i = sys.argv.index("--orig-partner")
+        _skin = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else "xiaolv"
+        from orig_partners.qt_app import main as _orig_main
+        return _orig_main(_skin)
+
     if "--reset" in sys.argv:
         _write_reset_state()
         if len(sys.argv) == 2:

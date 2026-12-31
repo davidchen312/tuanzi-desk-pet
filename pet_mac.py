@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.14"
+APP_VERSION = "2.8.15"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -3528,6 +3528,7 @@ class PetCore:
             return False
         self.name = name
         self.state["name"] = name
+        self.state["name_manual"] = True
         self.last_interact = time.time()
         self.hint("以后我就叫「%s」啦～" % name)
         for _ in range(4):
@@ -12317,6 +12318,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     except Exception:
                         pcore.skin = skin
                     pcore.partner_mode = ""
+                # v2.8.15：新召唤分支此前漏设 pcore.name，PetCore 默认名
+                # 「团子」会被写进存档与名单，关系图/群聊/手账里全是「团子」。
+                # 旧脏档（saved_name == "团子"）也在这里一并修回正常昵称。
+                pcore.name = pet_extra.repair_partner_name(
+                    skin, getattr(pcore, "name", ""),
+                    manual=bool(pcore.state.get("name_manual")),
+                    taken=[r.get("name") for r in self.roster
+                           if r.get("name") and r.get("name") != "团子"],
+                    mode=mask_mode)
                 pcore.state["skin"] = pcore.skin
                 pcore.state["name"] = pcore.name
                 pcore.state["partner_mode"] = getattr(pcore, "partner_mode", "")
@@ -13898,6 +13908,60 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     # v1.15.0：把「在场伙伴名单」注入 core，开局时作为 AI 玩家一起玩
     core.companion_provider = partners.game_companions
 
+    # v2.8.15：迁移旧版伙伴存档里误写成「团子」的名字
+    def _migrate_partner_names():
+        if uitest:
+            return
+        try:
+            pdir = os.path.join(DATA_DIR, "partners")
+            if not os.path.isdir(pdir):
+                return
+            files = sorted(f for f in os.listdir(pdir)
+                           if f.endswith(".json") and f != "roster.json")
+            taken = []
+            for fn in files:
+                try:
+                    with open(os.path.join(pdir, fn), encoding="utf-8") as f:
+                        d = json.load(f)
+                    if isinstance(d, dict):
+                        nm = str(d.get("name") or "")
+                        if nm and nm != "团子":
+                            taken.append(nm)
+                except Exception:
+                    pass
+            changed = 0
+            for fn in files:
+                path = os.path.join(pdir, fn)
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        d = json.load(f)
+                    if not isinstance(d, dict):
+                        continue
+                    nm = str(d.get("name") or "")
+                    if nm == "团子" and not d.get("name_manual"):
+                        skin = os.path.splitext(fn)[0]
+                        mode = str(d.get("partner_mode")
+                                   or d.get("ai_mode") or "")
+                        if mode == "chat":
+                            mode = ""
+                        fixed = pet_extra.repair_partner_name(
+                            skin, nm, taken=taken, mode=mode)
+                        d["name"] = fixed
+                        tmp = path + ".tmp"
+                        with open(tmp, "w", encoding="utf-8") as f:
+                            json.dump(d, f, ensure_ascii=False, indent=2)
+                        os.replace(tmp, path)
+                        taken.append(fixed)
+                        changed += 1
+                except Exception:
+                    pass
+            if changed:
+                print("  migrated partner names:", changed)
+        except Exception:
+            pass
+
+    _migrate_partner_names()
+
     # ---------- v1.17.0 多猫群聊派发 ----------
     def group_chat_dispatch(user_text):
         """主人发了一句话 -> 每只伙伴按自己人设接一句，气泡错开冒。
@@ -14420,6 +14484,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 ok_count = (partners.count() == len(picks))
                 ok_skin = all(c.skin == s
                                for s, c in partners.cores.items())
+                # v2.8.15：每只伙伴都要有自己的正常名字，不能叫「团子」
+                ok_name = all(getattr(c, "name", "") not in ("", "团子")
+                              for c in partners.cores.values())
+                print("  partner names ok:", ok_name,
+                      "->", [c.name for c in partners.cores.values()][:8])
                 # 自检模式下不落盘，所以存档文件本来就不该存在
                 if getattr(win, "uitest", False):
                     ok_file = not any(os.path.isfile(
@@ -14431,9 +14500,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         for s in partners.cores)
                 ok_comp = all(c.companion for c in partners.cores.values())
                 ok_net = not any(c.net_enabled for c in partners.cores.values())
-                print("  partner checks: count=%s skin=%s file=%s "
+                print("  partner checks: count=%s skin=%s name=%s file=%s "
                       "companion=%s nonet=%s"
-                      % (ok_count, ok_skin, ok_file, ok_comp, ok_net))
+                      % (ok_count, ok_skin, ok_name, ok_file, ok_comp, ok_net))
 
                 # —— 交互回归：不能拖、不能弹跳的那个 bug ——
                 # 伙伴必须启动点击穿透的恢复定时器：
@@ -15401,6 +15470,12 @@ def _selftest_body():
     assert pet_extra.companion_name("薄荷", []) == "小荷"
     assert pet_extra.companion_name("薄荷", ["小荷"]) == "小荷2"
     assert pet_extra.companion_name("薄荷", ["小荷", "小荷2"]) == "小荷3"
+    # v2.8.15：旧档误写成「团子」的伙伴名要能修回正常昵称
+    assert pet_extra.repair_partner_name("墨黑", "团子") == "小黑"
+    assert pet_extra.repair_partner_name("墨黑", "团子", mode="chat") == "小黑"
+    assert pet_extra.repair_partner_name("墨黑", "小墨", manual=True) == "小墨"
+    assert pet_extra.repair_partner_name("@面具weather", "团子",
+                                         mode="weather") == "小晴"
     # 名单读写
     assert pet_extra.save_roster(DATA_DIR, [{"skin": "薄荷", "name": "小荷"}])
     _roster = pet_extra.load_roster(DATA_DIR)

@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.12"
+APP_VERSION = "2.8.13"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -2115,6 +2115,19 @@ class PetCore:
         self.eco_mode = self._safe_bool(
             self.state.get("eco_mode", CFG["eco_mode"]),
             bool(CFG["eco_mode"]))
+        # v2.8.13：节气 / 收音机 / 排班 / 低刺激 / 离屏梦境
+        for _k, _dv in pet_extra.V2813_STATE_DEFAULTS.items():
+            setattr(self, _k, self.state.get(_k, _dv))
+        self.solar_term_enabled = self._safe_bool(
+            getattr(self, "solar_term_enabled", True), True)
+        self.radio_enabled = self._safe_bool(
+            getattr(self, "radio_enabled", False), False)
+        self.low_stim_mode = self._safe_bool(
+            getattr(self, "low_stim_mode", False), False)
+        if not isinstance(getattr(self, "partner_shifts", None), dict):
+            self.partner_shifts = {}
+        self._v2813_last_alive = time.time()
+        self._radio_player = None
 
         # —— v1.5 AI 聊天 / 心理辅导 ——
         self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
@@ -2728,6 +2741,15 @@ class PetCore:
                 "persona_tint_level": self.persona_tint_level,
                 "custom_skin_material": self.custom_skin_material,
                 "eco_mode": bool(self.eco_mode),
+                # v2.8.13：节气 / 收音机 / 排班 / 低刺激 / 梦境
+                "solar_term_enabled": bool(getattr(self, "solar_term_enabled", True)),
+                "radio_enabled": bool(getattr(self, "radio_enabled", False)),
+                "radio_track": str(getattr(self, "radio_track", "auto") or "auto"),
+                "partner_shifts": dict(getattr(self, "partner_shifts", {}) or {}),
+                "low_stim_mode": bool(getattr(self, "low_stim_mode", False)),
+                "last_shift_key": str(getattr(self, "last_shift_key", "") or ""),
+                "last_solar_term": str(getattr(self, "last_solar_term", "") or ""),
+                "offline_dream_count": int(getattr(self, "offline_dream_count", 0) or 0),
                 # v1.5：AI 模式 / 礼物 / 串门
                 "ai_mode": self.ai_mode,
                 # v2.7.19：人格伙伴的面具/口吻跨重启保留
@@ -3183,6 +3205,133 @@ class PetCore:
                 self.mood_bubble_at = now + 999.0
                 if _mw["action"] == "spin" and not self.asleep:
                     self.spin_until = now + 1.1
+
+    # ---------------- v2.8.13：节气 / 收音机 / 排班交接 / 离屏梦境 ----------------
+    def v2813_log(self, entry=None):
+        """追加或读取 v2.8.13 事件记录（手账/周报共用）。"""
+        path = os.path.join(self.journal_dir(), "v2813_events.json")
+        items = []
+        if entry is None:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, list):
+                    items = [e for e in d if isinstance(e, dict)]
+            except Exception:
+                pass
+            return items
+        if not isinstance(entry, dict):
+            return items
+        items = self.v2813_log() + [entry]
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(items[-200:], f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        return items[-200:]
+
+    def _update_v2813(self, dt, now):
+        if self.companion:
+            return
+        today_s = datetime.date.today().isoformat()
+        _weather = (self.journal_weather
+                    if self.journal_weather_date == today_s else "")
+        # 离屏梦境：电脑睡眠 / 应用挂起后定时器停摆，恢复时按离线时长做梦
+        gap = now - getattr(self, "_v2813_last_alive", now)
+        self._v2813_last_alive = now
+        if gap >= 180:
+            entry = pet_extra.offline_dream_entry(
+                gap, getattr(self, "last_user_line", ""), _weather,
+                getattr(self, "stats", None), self.name, now=now)
+            if entry:
+                self.v2813_log(entry)
+                self.offline_dream_count = int(getattr(self, "offline_dream_count", 0)) + 1
+                self.state["offline_dream_count"] = self.offline_dream_count
+                self.last_dream_summary = entry["text"]
+                self.mood_bubble_text = entry["text"][:40]
+                self.mood_bubble_until = now + 6.0
+                self.mood_bubble_at = now + 999.0
+                self.save_state()
+        # 节气：当天是节气则盖章并给一句应季话；跨节气时提醒
+        if getattr(self, "solar_term_enabled", True):
+            term = pet_extra.solar_term_today(now)
+            stamp = "%s-%s-%s" % (term[0], term[1], term[2])
+            last = str(getattr(self, "last_solar_term", "") or "")
+            if stamp != last:
+                self.last_solar_term = stamp
+                self.state["last_solar_term"] = stamp
+                if pet_extra.solar_term_is_today(now):
+                    self.v2813_log({
+                        "t": now, "tag": "节气印章", "text": pet_extra.solar_term_stamp(
+                            term, self.days_together()),
+                        "mood": "", "name": self.name})
+                    if not last:
+                        self.mood_bubble_text = term[4]
+                        self.mood_bubble_until = now + 5.0
+                        self.mood_bubble_at = now + 999.0
+                    if not getattr(self, "weather_prop", ""):
+                        self.weather_prop = term[3]
+                        self.weather_prop_date = today_s
+                self.save_state()
+        # 伙伴排班交接：班别切换时留交接便签
+        key = pet_extra.shift_key_for_hour(datetime.datetime.fromtimestamp(now).hour)
+        last_key = str(getattr(self, "last_shift_key", "") or "")
+        if last_key and last_key != key and getattr(self, "partner_shifts", None):
+            note = pet_extra.partner_shift_handoff(
+                self.partner_shifts, last_key, key, _weather, self.mood)
+            if note:
+                self.v2813_log({"t": now, "tag": "交接便签", "text": note,
+                                "mood": "", "name": self.name})
+                self.hint(note[:46])
+        if key != last_key:
+            self.last_shift_key = key
+            self.state["last_shift_key"] = key
+        # 低刺激模式下限制闪烁/粒子
+        if getattr(self, "low_stim_mode", False) and len(self.hearts) > 4:
+            self.hearts = self.hearts[-4:]
+
+    def sync_radio(self):
+        """v2.8.13：按天气 × 心情合成并循环播放环境音；不可用时静默降级。"""
+        try:
+            from PyQt6.QtCore import QUrl
+            from PyQt6.QtMultimedia import QSoundEffect
+        except Exception:
+            return
+        if not getattr(self, "radio_enabled", False):
+            p = getattr(self, "_radio_player", None)
+            if p is not None:
+                try:
+                    p.stop()
+                except Exception:
+                    pass
+                self._radio_player = None
+            return
+        today_s = datetime.date.today().isoformat()
+        _weather = (self.journal_weather
+                    if self.journal_weather_date == today_s else "")
+        _pref = str(getattr(self, "radio_track", "auto") or "auto")
+        key = (pet_extra.radio_pick_track(_weather, self.mood)
+               if _pref == "auto" or _pref not in pet_extra.RADIO_TRACKS else _pref)
+        _dir = os.path.join(DATA_DIR, "radio")
+        try:
+            os.makedirs(_dir, exist_ok=True)
+        except Exception:
+            return
+        wav = os.path.join(_dir, key + ".wav")
+        if not os.path.exists(wav):
+            if not pet_extra.radio_synth_wav(key, wav, 5.0):
+                return
+        try:
+            p = getattr(self, "_radio_player", None)
+            if p is None:
+                p = QSoundEffect()
+                p.setLooping(True)
+                p.setVolume(0.28)
+                self._radio_player = p
+            p.setSource(QUrl.fromLocalFile(wav))
+            p.play()
+        except Exception:
+            pass
 
     # ---------------- 动作 ----------------
     def jump(self):
@@ -5542,6 +5691,25 @@ class PetCore:
             self.state["eco_mode"] = eco_mode
             changed = True
 
+        # v2.8.13：新设置项
+        for _k in ("solar_term_enabled", "radio_enabled", "low_stim_mode"):
+            if _k in values:
+                _v = self._safe_bool(values.get(_k), bool(getattr(self, _k, False)))
+                if _v != getattr(self, _k, False):
+                    setattr(self, _k, _v)
+                    self.state[_k] = _v
+                    changed = True
+                    if _k == "radio_enabled":
+                        self.sync_radio()
+        if "radio_track" in values:
+            _rt = str(values.get("radio_track") or "auto")
+            if _rt != getattr(self, "radio_track", "auto"):
+                self.radio_track = _rt
+                self.state["radio_track"] = _rt
+                changed = True
+                if getattr(self, "radio_enabled", False):
+                    self.sync_radio()
+
         allow_visit = self._safe_bool(
             values.get("allow_visit", self.allow_visit), self.allow_visit)
         if allow_visit != self.allow_visit:
@@ -5800,6 +5968,9 @@ class PetCore:
 
     # ---------------- 爱心 / 摸摸 ----------------
     def _spawn_heart(self):
+        if pet_extra.low_stim_profile(
+                getattr(self, "low_stim_mode", False))["particles"] == 0:
+            return
         half = max(1, self.sw // 3)
         cx = self.win_w // 2 + random.randint(-half, half)
         cat_top = self.floor_y - self.sh - int(self.hop)
@@ -5893,6 +6064,8 @@ class PetCore:
 
         # —— v2.8.0：梦话 / 小纸条 / 天气道具 ——
         self._update_v280(dt, now)
+        # —— v2.8.13：节气 / 收音机 / 排班交接 / 离屏梦境 ——
+        self._update_v2813(dt, now)
 
         # —— 心情气泡：偶尔冒一句心情台词（睡觉/专注时不冒）——
         if (not self.asleep and not self.focus_active()
@@ -8948,7 +9121,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def _sync_timer(self, force: bool = False):
             if not self.isVisible():
                 return
-            interval = max(15, int(round(1000.0 / max(1, self.core.target_fps()))))
+            fps = max(1, self.core.target_fps())
+            if getattr(self.core, "low_stim_mode", False):
+                fps = min(fps, pet_extra.low_stim_profile(True)["fps_cap"])
+            interval = max(15, int(round(1000.0 / fps)))
             if (force or not self._timer.isActive()
                     or interval != self._timer.interval()):
                 self._timer.start(interval)
@@ -9259,6 +9435,23 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mat_box.currentIndexChanged.connect(
                 lambda _i: self._apply_settings_values(
                     {"custom_skin_material": mat_box.currentData()}))
+            # v2.8.13：节气 / 收音机 / 低刺激 / HSL 染色
+            solar_check = QCheckBox("节气彩蛋（应季道具、台词与手账印章）")
+            solar_check.setChecked(bool(getattr(self.core, "solar_term_enabled", True)))
+            misc_form.addRow(solar_check)
+            radio_check = QCheckBox("团子收音机（环境音随天气心情自动选曲）")
+            radio_check.setChecked(bool(getattr(self.core, "radio_enabled", False)))
+            misc_form.addRow(radio_check)
+            low_check = QCheckBox("低刺激模式（关粒子、闪烁与降帧率）")
+            low_check.setChecked(bool(getattr(self.core, "low_stim_mode", False)))
+            low_check.setToolTip("适合需要安静的时候：不再冒爱心粒子、不闪烁、放慢动作")
+            misc_form.addRow(low_check)
+            dye_row = QHBoxLayout()
+            dye_btn = QPushButton("HSL 染色工坊 / 分享码…", dlg)
+            dye_btn.clicked.connect(lambda: (dlg.accept(), self.show_dye_workshop()))
+            dye_row.addWidget(dye_btn)
+            dye_row.addStretch(1)
+            misc_form.addRow(dye_row)
             outer.addWidget(misc_group)
 
             # v2.8.8：跨设备存档导出 / 导入（默认不含 AI 密钥）
@@ -9626,6 +9819,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     "persona_tint_level": tint_box.currentData(),
                     "custom_skin_material": mat_box.currentData(),
                     "eco_mode": eco_check.isChecked(),
+                    "solar_term_enabled": solar_check.isChecked(),
+                    "radio_enabled": radio_check.isChecked(),
+                    "low_stim_mode": low_check.isChecked(),
                     "ai_mode": (mode_box.currentData()
                                 if _ai_allowed else self.core.ai_mode),
                     "overlap_mode": (overlap_box.currentData()
@@ -9764,13 +9960,31 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             return pet_extra.ow_initial_bonds()
 
         def show_relation_graph(self):
-            """v2.8.11：伙伴关系网可视化（图 + 关系列表）。"""
+            """v2.8.11 / v2.8.13：伙伴关系网可视化（节点用伙伴实际毛色）。"""
+            _modes = self._active_partner_modes()
+            _colors = {}
+            try:
+                for _r in (getattr(partners, "roster", []) or []):
+                    if not isinstance(_r, dict):
+                        continue
+                    _skin = _r.get("skin")
+                    _pc = partners.cores.get(_skin) if _skin else None
+                    if _pc is None:
+                        continue
+                    _pm = (getattr(_pc, "partner_mode", "")
+                           or getattr(_pc, "ai_mode", ""))
+                    if _pm not in pet_extra.MODE_SKIN_UI_ORDER:
+                        continue
+                    _fb = tuple(getattr(_pc, "pet_color", (230, 166, 92)))
+                    _colors[_pm] = pet_extra.skin_color(_skin, SKINS, _fb)
+            except Exception:
+                pass
             _g = pet_extra.relation_graph(
-                self._active_partner_modes(), self._load_ow_bonds())
+                _modes, self._load_ow_bonds(), _colors)
             _img = pet_extra.draw_relation_graph(
-                _g, width=560, cat_name=self.core.name)
+                _g, width=560, cat_name=self.core.name, show_colors=True)
             dlg = QDialog(self if self.isVisible() else None)
-            dlg.setWindowTitle("伙伴关系图")
+            dlg.setWindowTitle("伙伴关系图（节点＝伙伴毛色）")
             dlg.setMinimumSize(580, 520)
             lay = QVBoxLayout(dlg)
             q = QImage(_img.tobytes("raw", "RGB"), _img.width, _img.height,
@@ -9782,6 +9996,268 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             txt.setWordWrap(True)
             lay.addWidget(txt)
             dlg.exec()
+
+        # ---------- v2.8.13：节气 / 收音机 / 排班 / 漫画 / 周报 / 手势 / 染色 / 证书 ----------
+        def _show_pil_dialog(self, img, title, save_name=None):
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle(title)
+            dlg.setMinimumSize(min(760, img.width + 40), min(760, img.height + 80))
+            lay = QVBoxLayout(dlg)
+            q = QImage(img.tobytes("raw", "RGB"), img.width, img.height,
+                       img.width * 3, QImage.Format.Format_RGB888).copy()
+            pic = QLabel(dlg)
+            pic.setPixmap(QPixmap.fromImage(q))
+            lay.addWidget(pic)
+            if save_name:
+                row = QHBoxLayout()
+                def _save():
+                    from PyQt6.QtWidgets import QFileDialog
+                    p, _ = QFileDialog.getSaveFileName(
+                        dlg, "保存图片", os.path.join(self.core.journal_dir(), save_name),
+                        "PNG 图片 (*.png)")
+                    if p:
+                        pet_extra.save_png(img, p)
+                        self.core.hint("已保存：%s" % os.path.basename(p))
+                b = QPushButton("保存 PNG…", dlg)
+                b.clicked.connect(_save)
+                row.addWidget(b)
+                row.addStretch(1)
+                lay.addLayout(row)
+            dlg.exec()
+
+        def show_solar_term(self):
+            t = pet_extra.solar_term_today()
+            today = pet_extra.solar_term_is_today()
+            txt = ("「今日节气」%s%s\n道具：%s\n团子说：%s\n\n手账印章：%s" % (
+                t[0], "（就是今天！）" if today else "（当前节气）",
+                t[3], t[4], pet_extra.solar_term_stamp(t, self.core.days_together())))
+            QMessageBox.information(self if self.isVisible() else None,
+                                    "今日节气彩蛋", txt)
+
+        def show_radio_dialog(self):
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("团子收音机")
+            dlg.setMinimumWidth(360)
+            lay = QVBoxLayout(dlg)
+            on = QCheckBox("打开团子收音机（程序化环境音，无需联网）", dlg)
+            on.setChecked(bool(getattr(self.core, "radio_enabled", False)))
+            lay.addWidget(on)
+            box = QComboBox(dlg)
+            box.addItem("自动（随天气 × 心情 × 时段选曲）", "auto")
+            for k in pet_extra.RADIO_TRACK_ORDER:
+                box.addItem(pet_extra.RADIO_TRACKS[k]["label"], k)
+            _i = box.findData(getattr(self.core, "radio_track", "auto") or "auto")
+            if _i >= 0:
+                box.setCurrentIndex(_i)
+            lay.addWidget(box)
+            tip = QLabel("音量轻柔；低刺激模式下建议关闭。", dlg)
+            tip.setWordWrap(True)
+            lay.addWidget(tip)
+            btns = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+                parent=dlg)
+            lay.addWidget(btns)
+            btns.accepted.connect(dlg.accept)
+            btns.rejected.connect(dlg.reject)
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self._apply_settings_values({
+                    "radio_enabled": on.isChecked(),
+                    "radio_track": box.currentData()})
+                self.core.hint(pet_extra.radio_status_line(
+                    box.currentData(), on.isChecked()))
+
+        def show_partner_shift_roster(self):
+            _modes = self._active_partner_modes()
+            if not _modes:
+                self.core.hint("先召唤几只面具伙伴，再给它们排早/午/夜班吧～")
+                return
+            _roster = dict(getattr(self.core, "partner_shifts", {}) or {})
+            for _m in _modes:
+                if _m not in _roster:
+                    _roster = pet_extra.partner_shift_assign(_modes)
+                    break
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("伙伴时段排班与交接")
+            dlg.setMinimumWidth(400)
+            lay = QVBoxLayout(dlg)
+            lbl = QLabel(pet_extra.partner_shift_roster_text(
+                {m: _roster.get(m) for m in _modes}), dlg)
+            lbl.setWordWrap(True)
+            lay.addWidget(lbl)
+            row = QHBoxLayout()
+            b_re = QPushButton("重新排班", dlg)
+            b_ok = QPushButton("保存", dlg)
+            row.addWidget(b_re)
+            row.addWidget(b_ok)
+            lay.addLayout(row)
+            b_re.clicked.connect(lambda: (
+                _roster.update(pet_extra.partner_shift_assign(_modes)),
+                lbl.setText(pet_extra.partner_shift_roster_text(
+                    {m: _roster.get(m) for m in _modes}))))
+            b_ok.clicked.connect(lambda: (
+                setattr(self.core, "partner_shifts", dict(_roster)),
+                self.core.save_state(), dlg.accept()))
+            dlg.exec()
+
+        def show_comic_strip(self):
+            _entries = [e for e in self.core.v2813_log()
+                        if isinstance(e, dict) and e.get("text")]
+            _frames = pet_extra.comic_build(
+                _entries, self._active_partner_modes(), self.core.name,
+                self._load_ow_bonds())
+            img = pet_extra.draw_comic_strip(
+                _frames, width=720, cat_name=self.core.name)
+            self._show_pil_dialog(
+                img, "桌边小剧场 · 四格漫画",
+                "小剧场-%s.png" % datetime.date.today().isoformat())
+
+        def show_weekly_report(self):
+            _pages = self.core.journal_pages()
+            _ev = self.core.v2813_log()
+            d = pet_extra.weekly_collect(
+                _journal_load(), self.core.stats, self.core.days_together(),
+                self.core.name, entries=_ev)
+            img = pet_extra.draw_weekly_card(d, width=600)
+            self._show_pil_dialog(
+                img, "陪伴周报",
+                "周报-%s.png" % datetime.date.today().isoformat())
+
+        def show_gesture_help(self):
+            lines = ["「手势暗号」· 在团子身上轻轻画："]
+            for k in pet_extra.GESTURE_ORDER:
+                g = pet_extra.GESTURE_DEFS[k]
+                lines.append("· %s → %s（%s）" % (g["label"], g["line"], g["action"]))
+            lines.append("\n提示：画得太快可能被当成拖拽，慢慢画更容易认出来～")
+            QMessageBox.information(self if self.isVisible() else None,
+                                    "手势暗号", "\n".join(lines))
+
+        def show_dye_workshop(self):
+            """v2.8.13：HSL 自由染色 + TZ2:S: 分享码导入导出。"""
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("HSL 染色工坊")
+            dlg.setMinimumWidth(420)
+            lay = QVBoxLayout(dlg)
+            name_edit = QLineEdit("自调毛色", dlg)
+            lay.addWidget(name_edit)
+            sliders = []
+            for label, lo, hi, init in (("色相 H", 0, 359, 155),
+                                        ("饱和度 S", 0, 100, 45),
+                                        ("亮度 L", 20, 85, 62)):
+                lay.addWidget(QLabel(label, dlg))
+                s = QSlider(Qt.Orientation.Horizontal, dlg)
+                s.setRange(lo, hi)
+                s.setValue(init)
+                lay.addWidget(s)
+                sliders.append(s)
+            swatch = QLabel(dlg)
+            swatch.setMinimumHeight(36)
+            lay.addWidget(swatch)
+            code_edit = QLineEdit(dlg)
+            code_edit.setPlaceholderText("TZ2:S:… 分享码可粘贴到这里导入")
+            lay.addWidget(code_edit)
+            row = QHBoxLayout()
+            b_gen = QPushButton("生成分享码", dlg)
+            b_import = QPushButton("导入并应用", dlg)
+            row.addWidget(b_gen)
+            row.addWidget(b_import)
+            lay.addLayout(row)
+
+            def _refresh():
+                pre = pet_extra.dye_from_hsl(
+                    name_edit.text(), sliders[0].value(),
+                    sliders[1].value() / 100.0, sliders[2].value() / 100.0)
+                r, g, b = pet_extra.skin_tint_mult(pre)
+                col = pet_extra.skin_color("x", {"x": (r, g, b)})
+                swatch.setStyleSheet("background-color: #%02X%02X%02X;" % col)
+                swatch.setText("%s · #%02X%02X%02X" % ((pre["name"],) + col))
+
+            for s in sliders:
+                s.valueChanged.connect(_refresh)
+            name_edit.textChanged.connect(_refresh)
+            _refresh()
+            b_gen.clicked.connect(lambda: code_edit.setText(pet_extra.dye_share_code(
+                name_edit.text(), sliders[0].value(),
+                sliders[1].value() / 100.0, sliders[2].value() / 100.0)))
+            def _apply_pre(pre):
+                try:
+                    from PyQt6.QtWidgets import QFileDialog
+                    _fn = "自制-%s.png" % pre["name"]
+                    import os as _os
+                    from PIL import Image as _PILImage
+                    src = _os.path.join(os.path.dirname(__file__), "assets", "cat.png")
+                    base = _PILImage.open(src).convert("RGBA")
+                    r, g, b = pet_extra.skin_tint_mult(pre)
+                    px = base.load()
+                    for y in range(base.height):
+                        for x in range(base.width):
+                            cr, cg, cb, ca = px[x, y]
+                            if ca > 10:
+                                px[x, y] = (min(255, int(cr * r)),
+                                            min(255, int(cg * g)),
+                                            min(255, int(cb * b)), ca)
+                    dst = _os.path.join(self.core.journal_dir(), _fn)
+                    pet_extra.save_png(base, dst)
+                    ok, nm = self.core.import_skin(dst)
+                    if ok:
+                        self.apply_skin(nm)
+                        self.core.hint("已应用染色皮肤「%s」" % nm)
+                    else:
+                        self.core.hint("染色导入失败：%s" % nm)
+                except Exception as ex:
+                    self.core.hint("染色应用失败：%s" % ex)
+            b_import.clicked.connect(lambda: _apply_pre(
+                pet_extra.dye_import_code(code_edit.text())))
+            dlg.exec()
+
+        def show_adoption_cert(self):
+            _pages = self.core.journal_pages()
+            d = pet_extra.adoption_cert_data(
+                self.core.stats, self.core.days_together(), self.core.skin,
+                self.core.milestones, _pages, self.core.name,
+                getattr(self.core, "first_seen", ""))
+            img = pet_extra.draw_adoption_cert(d, width=680)
+            self._show_pil_dialog(
+                img, "领养证书 · %s" % d["cert_id"],
+                "领养证书-%s.png" % d["cert_id"])
+
+        def show_offline_dreams(self):
+            dreams = [e for e in self.core.v2813_log()
+                      if e.get("tag") == "离屏梦境"]
+            if not dreams:
+                QMessageBox.information(
+                    self if self.isVisible() else None, "离屏梦境",
+                    "还没有做过离屏梦哦～离开电脑（锁屏/休眠）超过 3 分钟，"
+                    "回来时团子就会讲一段梦并记下来。")
+                return
+            lines = ["「离屏梦境」· 共 %d 段" % len(dreams)]
+            for e in dreams[-8:][::-1]:
+                try:
+                    ts = time.strftime("%m-%d %H:%M", time.localtime(e["t"]))
+                except Exception:
+                    ts = ""
+                lines.append("· [%s] %s" % (ts, e.get("text", "")))
+            QMessageBox.information(self if self.isVisible() else None,
+                                    "离屏梦境", "\n".join(lines))
+
+        def show_mood_contagion(self):
+            _modes = self._active_partner_modes()
+            if len(_modes) < 2:
+                self.core.hint("至少召唤两只面具伙伴，才会互相影响心情哦～")
+                return
+            moods = {m: random.choice(
+                pet_extra.POSITIVE_MOODS + pet_extra.NEGATIVE_MOODS)
+                for m in _modes}
+            _, ev = pet_extra.mood_contagion_step(
+                moods, self._load_ow_bonds(),
+                psych_mode=self.core.life_mode == "psychological")
+            if ev:
+                txt = "「%s」安抚了「%s」：%s" % (
+                    pet_extra.partner_mask_name(ev["soother"]),
+                    pet_extra.partner_mask_name(ev["comforted"]), ev["line"])
+            else:
+                txt = "大家今天都挺安稳，暂时不需要安抚～"
+            QMessageBox.information(self if self.isVisible() else None,
+                                    "心情传染", txt)
 
         def show_duty_roster(self):
             """v2.8.11：查看/重排伙伴桌边小职责。"""
@@ -9941,6 +10417,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 "桌边值班表": ("桌边值班表",),
                 "派伙伴出差": ("派伙伴出差",),
                 "伙伴合影": ("伙伴合影",),
+                "今日节气彩蛋": ("今日节气彩蛋",),
+                "团子收音机": ("团子收音机",),
+                "手势暗号": ("手势暗号",),
+                "伙伴时段排班与交接": ("伙伴时段排班与交接",),
+                "心情传染": ("心情传染",),
+                "小剧场四格漫画": ("小剧场四格漫画",),
+                "陪伴周报": ("陪伴周报",),
+                "离屏梦境": ("离屏梦境记录",),
+                "领养证书": ("领养证书",),
+                "HSL 染色工坊": ("HSL 染色工坊",),
+                "低刺激模式": ("低刺激模式",),
             }
 
             def _collect_actions(menu):
@@ -10299,6 +10786,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self._press_token += 1
                 now = time.time()
                 self._move_samples = [(now, self._press)]
+                # v2.8.13：手势暗号轨迹（窗口内局部坐标）
+                self._gesture_pts = [(
+                    e.position().x(), e.position().y(), now)]
                 token = self._press_token
                 QTimer.singleShot(450, lambda: self._try_start_petting(token))
 
@@ -10328,6 +10818,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._move_samples.append((now, gp))
             self._move_samples = [
                 item for item in self._move_samples if now - item[0] <= 0.25]
+            if hasattr(self, "_gesture_pts"):
+                self._gesture_pts.append((e.position().x(), e.position().y(), now))
+                self._gesture_pts = self._gesture_pts[-60:]
             if self._moved and not self._petting:
                 self.move(self._win0.x() + dx, self._win0.y() + dy)
 
@@ -10372,10 +10865,49 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self._start_fling(*fling)
             elif moved:
                 self._snap_into_screen()
-                self.core.save_state(self.x(), self.y())
+                gid = pet_extra.gesture_recognize(
+                    getattr(self, "_gesture_pts", []),
+                    bounds=(0, 0, self.width(), self.height()))
+                if not self._run_gesture(gid):
+                    self.core.save_state(self.x(), self.y())
             else:
-                self.core.tap()
+                # v2.8.13：短时间内双击额头 = 打盹暗号
+                prev = getattr(self, "_last_tap_at", 0.0)
+                ppos = getattr(self, "_last_tap_pos", None)
+                dbl = (now - prev <= 0.45 and ppos is not None
+                       and math.hypot(gp.x() - ppos[0], gp.y() - ppos[1]) < 28
+                       and (gp.y() - self.y()) < self.height() * 0.45)
+                self._last_tap_at, self._last_tap_pos = now, (gp.x(), gp.y())
+                if dbl and self._run_gesture("double_forehead"):
+                    pass
+                else:
+                    self.core.tap()
+            self._gesture_pts = []
             self.update_tray()
+
+        def _run_gesture(self, gid):
+            """v2.8.13：执行手势暗号对应的动作并记入手账。"""
+            action, line = pet_extra.gesture_outcome(gid)
+            if not action:
+                return False
+            low = pet_extra.low_stim_profile(
+                getattr(self.core, "low_stim_mode", False))
+            now = time.time()
+            if action == "spin" and not low["quiet_dialogs"]:
+                self.core.spin_until = now + 1.1
+            elif action == "pet":
+                self.core.start_petting()
+                QTimer.singleShot(650, self.core.stop_petting)
+            elif action == "play":
+                self.core.jump()
+            elif action == "nap":
+                self.core.asleep = True
+            self.core.last_interact = now
+            self.core.hint("「%s」%s" % (
+                pet_extra.GESTURE_DEFS[gid]["label"], line))
+            self.core.v2813_log({"t": now, "tag": "手势暗号", "text": line,
+                                "mood": "", "name": self.core.name})
+            return True
 
         def enterEvent(self, e):
             if not self._ignoring_mouse:
@@ -11411,6 +11943,44 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_pgroup = QAction("伙伴合影…", m)
             act_pgroup.triggered.connect(self.show_partner_photo)
             m.addAction(act_pgroup)
+            # —— v2.8.13：11 项新玩法入口 ——
+            m.addSeparator()
+            act_solar = QAction("今日节气彩蛋…", m)
+            act_solar.triggered.connect(self.show_solar_term)
+            m.addAction(act_solar)
+            act_radio = QAction("团子收音机…", m)
+            act_radio.triggered.connect(self.show_radio_dialog)
+            m.addAction(act_radio)
+            act_shift = QAction("伙伴时段排班与交接…", m)
+            act_shift.triggered.connect(self.show_partner_shift_roster)
+            m.addAction(act_shift)
+            act_contagion = QAction("心情传染…", m)
+            act_contagion.triggered.connect(self.show_mood_contagion)
+            m.addAction(act_contagion)
+            act_comic = QAction("小剧场四格漫画…", m)
+            act_comic.triggered.connect(self.show_comic_strip)
+            m.addAction(act_comic)
+            act_weekly = QAction("陪伴周报…", m)
+            act_weekly.triggered.connect(self.show_weekly_report)
+            m.addAction(act_weekly)
+            act_gesture = QAction("手势暗号…", m)
+            act_gesture.triggered.connect(self.show_gesture_help)
+            m.addAction(act_gesture)
+            act_dye = QAction("HSL 染色工坊…", m)
+            act_dye.triggered.connect(self.show_dye_workshop)
+            m.addAction(act_dye)
+            act_cert = QAction("领养证书…", m)
+            act_cert.triggered.connect(self.show_adoption_cert)
+            m.addAction(act_cert)
+            act_dreams = QAction("离屏梦境记录…", m)
+            act_dreams.triggered.connect(self.show_offline_dreams)
+            m.addAction(act_dreams)
+            act_low = QAction("低刺激模式", m)
+            act_low.setCheckable(True)
+            act_low.setChecked(bool(getattr(self.core, "low_stim_mode", False)))
+            act_low.triggered.connect(lambda _c: self._apply_settings_values(
+                {"low_stim_mode": bool(_c)}))
+            m.addAction(act_low)
             m.addSeparator()
             act_catalog = QAction("功能总览…", m)
             act_catalog.triggered.connect(self.show_feature_catalog)
@@ -13417,6 +13987,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     _d["name"],
                     pet_extra.partner_address_line(
                         _d["mode"], core.bond, _d["line"])))
+            # v2.8.13：心情传染——伙伴之间互相安抚（心理疾病模式只留安抚）
+            if len(_modes) >= 2:
+                _pm = {m: (core.mood if i % 2 == 0 else "平静")
+                       for i, m in enumerate(_modes)}
+                _, _ev = pet_extra.mood_contagion_step(
+                    _pm, psych_mode=core.life_mode == "psychological",
+                    low_stim=getattr(core, "low_stim_mode", False))
+                if _ev:
+                    core.group_chat_pending.append((
+                        pet_extra.partner_mask_name(_ev["soother"]),
+                        _ev["line"]))
             _lines = pet_extra.partner_chatter_line(_modes)
             if not _lines:
                 return
@@ -15250,6 +15831,23 @@ def _selftest_body():
     assert pet_extra.face_gloss_checks()
     assert not hasattr(core, "_draw_gaze_eyes")
     print("  v2.8.12 checks: 材质高光无脸部白点 OK")
+    assert pet_extra.v2813_checks()
+    core._v2813_last_alive = time.time() - 400
+    core._update_v2813(0.016, time.time())
+    assert core.offline_dream_count >= 1
+    assert any(e.get("tag") == "离屏梦境" for e in core.v2813_log())
+    core.low_stim_mode = True
+    assert pet_extra.low_stim_profile(core.low_stim_mode)["particles"] == 0
+    core.low_stim_mode = False
+    core.apply_settings({"solar_term_enabled": True, "radio_enabled": False,
+                         "low_stim_mode": False})
+    assert core.solar_term_enabled and not core.radio_enabled
+    _v2813_cat = {e[1] for e in pet_extra.FEATURE_CATALOG}
+    assert {"今日节气彩蛋", "团子收音机", "手势暗号",
+            "伙伴时段排班与交接", "心情传染", "小剧场四格漫画",
+            "陪伴周报", "离屏梦境", "领养证书", "HSL 染色工坊",
+            "低刺激模式"} <= _v2813_cat
+    print("  v2.8.13 checks: 节气/收音机/排班/漫画/周报/手势/染色/梦境/传染/低刺激/证书/关系图配色 OK")
 
 
 def _write_reset_state():

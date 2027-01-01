@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.18"
+APP_VERSION = "2.8.19"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -10439,6 +10439,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 "领养证书": ("领养证书",),
                 "HSL 染色工坊": ("HSL 染色工坊",),
                 "低刺激模式": ("低刺激模式",),
+                "原版六伙伴（Win 同款）": ("小绿 ·",),
+                "🐑 绵绵羊": ("绵绵羊",),
             }
 
             def _collect_actions(menu):
@@ -11956,16 +11958,16 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 act_allhome = QAction("伙伴们都回家", pmenu)
                 act_allhome.triggered.connect(self._partner_all_home)
                 pmenu.addAction(act_allhome)
-                # v2.8.18：原版六伙伴（Win 原生伙伴的 Mac 版，独立窗口与存档）
-                om = pmenu.addMenu("原版伙伴（Win 同款）")
-                for _skin, _name, _desc, _appid in pet_extra.ORIGINAL_PARTNER_SKINS:
-                    _act = QAction("%s · %s" % (_name, _desc), om)
-                    _act.triggered.connect(
-                        lambda checked=False, s=_skin: self._launch_original_partner(s))
-                    om.addAction(_act)
-                act_sheep = QAction("🐑 绵绵羊", pmenu)
-                act_sheep.triggered.connect(self._launch_mianmianyang)
-                pmenu.addAction(act_sheep)
+            # v2.8.19：原版六伙伴与绵绵羊提到右键一级菜单，不必再钻进「伙伴」子菜单
+            om = m.addMenu("原版伙伴（Win 同款）")
+            for _skin, _name, _desc, _appid in pet_extra.ORIGINAL_PARTNER_SKINS:
+                _act = QAction("%s · %s" % (_name, _desc), om)
+                _act.triggered.connect(
+                    lambda checked=False, s=_skin: self._launch_original_partner(s))
+                om.addAction(_act)
+            act_sheep = QAction("🐑 绵绵羊", m)
+            act_sheep.triggered.connect(self._launch_mianmianyang)
+            m.addAction(act_sheep)
 
             _g_txt, _g_en, _g_tip = _lock("games", "房间小游戏")
             game_menu = m.addMenu(_g_txt)
@@ -11986,6 +11988,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 game_hint = QAction("（召唤伙伴后即可玩，联机需加暗号房间）", game_menu)
                 game_hint.setEnabled(False)
                 game_menu.addAction(game_hint)
+
+            if uitest:
+                _top = [a.text() for a in m.actions()]
+                assert "原版伙伴（Win 同款）" in _top, "原版伙伴不在一级菜单"
+                assert "🐑 绵绵羊" in _top, "绵绵羊不在一级菜单"
+                print("  v2.8.19 menu entries OK:", [t for t in _top if t])
 
             self._menu_root = m
             # —— v2.8.11：皮肤与伙伴新玩法入口 ——
@@ -13525,6 +13533,29 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 grid.addWidget(note, r, 0, 1, 2)
                 r += 1
 
+            # ---------- v2.8.19：原版六伙伴（Win 同款）与绵绵羊 ----------
+            head_orig = QLabel("原版伙伴（Win 同款 · 独立窗口）", page)
+            head_orig.setStyleSheet("font-size: 13px; font-weight: 600;")
+            grid.addWidget(head_orig, r, 0, 1, 2)
+            r += 1
+            orig_entries = pet_extra.ORIGINAL_PARTNER_SKINS
+            for i, (oskin, oname, odesc, _oapp) in enumerate(orig_entries):
+                b = QPushButton("%s · %s" % (oname, odesc), page)
+                b.setMinimumHeight(34)
+                b.setProperty("noAutoClick", True)
+                b.setToolTip("召唤原版伙伴「%s」：独立窗口、独立存档" % oname)
+                b.clicked.connect(
+                    lambda checked=False, s=oskin:
+                    self._run(lambda: win._launch_original_partner(s), True))
+                grid.addWidget(b, r + i // 2, i % 2)
+                self._buttons.append(b)
+            r += (len(orig_entries) + 1) // 2
+            _bs = self._add_btn(page, grid, r, 0, "🐑 绵绵羊（独立 App）",
+                                lambda: win._launch_mianmianyang(),
+                                tip="启动 macOS 绵绵羊：手机同步、好友串门与芒果玩法")
+            _bs.setProperty("noAutoClick", True)
+            r += 1
+
             # ---------- v1.20.1：人格面具伙伴 ----------
             head_mask = QLabel("人格面具伙伴（召唤后可聊对应模式）", page)
             head_mask.setStyleSheet("font-size: 13px; font-weight: 600;")
@@ -13859,7 +13890,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         pass
                     target = None
                     for b in self._page_buttons.get(page_idx, []):
-                        if b.text() in skip or b.text() in clicked:
+                        if (b.text() in skip or b.text() in clicked
+                                or b.property("noAutoClick")):
                             continue
                         target = b
                         break
@@ -14254,6 +14286,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return
             print("  panel pages:", panel_win.stack.count())
             print("  panel buttons:", len(panel_win._all_buttons()))
+            _ptxt = [b.text() for b in panel_win._all_buttons()]
+            assert "小绿 · 绿色小恐龙" in _ptxt, "原版伙伴未出现在面板"
+            assert "🐑 绵绵羊（独立 App）" in _ptxt, "绵绵羊未出现在面板"
+            print("  v2.8.19 panel entries OK: 原版六伙伴 + 绵绵羊")
             triggered = panel_win.click_all(skip=("退出", "关于"))
             panel_win._close()
             print("  menu items triggered:", triggered)
@@ -16006,6 +16042,9 @@ def _selftest_body():
                               "mianmianyang", "绵绵羊.app")
     assert getattr(sys, "frozen", False) or os.path.isdir(_sheep_app), "绵绵羊未整合"
     print("  v2.8.18 checks: 原版六伙伴 Mac 版 + 绵绵羊整合 + 存档隔离 OK")
+    _v2819_cat = {e[1] for e in pet_extra.FEATURE_CATALOG}
+    assert {"原版六伙伴（Win 同款）", "🐑 绵绵羊"} <= _v2819_cat
+    print("  v2.8.19 checks: 原版伙伴与绵绵羊一级菜单 + 功能总览直达 OK")
 
 
 def _write_reset_state():

@@ -13,6 +13,8 @@ v2.8.18：把 Windows 原版伙伴的造型、数值与存档结构原样搬到 
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ctypes.util
 import math
 import os
 import random
@@ -37,8 +39,8 @@ def _resolve_startup_skin() -> str:
 
 os.environ["PARTNER_SKIN"] = _resolve_startup_skin()
 
-from PyQt6.QtCore import QPoint, QRect, Qt, QTimer  # noqa: E402
-from PyQt6.QtGui import QAction, QBitmap, QColor, QFont, QImage, QPainter, QPixmap, QRegion  # noqa: E402
+from PyQt6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PyQt6.QtGui import QAction, QCursor, QFont, QImage, QPainter, QPixmap  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QLabel, QMenu, QWidget  # noqa: E402
 
 _ORIG_DIR = Path(__file__).resolve().parent
@@ -61,32 +63,34 @@ def _rgba_to_qimage(rgba) -> QImage:
                   rgba.width * 4, QImage.Format.Format_RGBA8888).copy()
 
 
-def _alpha_mask(img: QImage) -> QRegion:
-    """逐像素透明遮罩：透明区域不挡鼠标，比矩形窗口更贴合造型。"""
-    w, h = img.width(), img.height()
-    bm = QBitmap(w, h)
-    bm.fill(QColor(0, 0, 0))
-    p = QPainter(bm)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255))
-    bits = img.constBits()
-    bits.setsize(img.sizeInBytes())
-    raw = bytes(bits)
-    stride = img.bytesPerLine()
-    for y in range(h):
-        row = raw[y * stride: y * stride + w * 4]
-        x = 0
-        while x < w:
-            a = row[x * 4 + 3]
-            if a > 40:
-                x0 = x
-                while x < w and row[x * 4 + 3] > 40:
-                    x += 1
-                p.drawRect(x0, y, x - x0, 1)
-            else:
-                x += 1
-    p.end()
-    return QRegion(bm)
+def _mac_set_ignores_mouse(widget, ignore: bool) -> bool:
+    """v2.8.20：macOS 原生透明区域点击穿透（与主猫同方案）。
+
+    Qt 6.12 在 macOS 上「WA_TranslucentBackground + setMask(QBitmap)」会把
+    paintEvent 的内容整块裁成透明，因此改用 RGBA alpha 显示造型 + NSWindow
+    的 setIgnoresMouseEvents 穿透空白区域。
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        lib = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        lib.sel_registerName.restype = ctypes.c_void_p
+        lib.sel_registerName.argtypes = [ctypes.c_char_p]
+        lib.objc_msgSend.restype = ctypes.c_void_p
+        lib.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        sel_window = lib.sel_registerName(b"window")
+        view = int(widget.winId())
+        nswin = int(lib.objc_msgSend(view, sel_window) or 0) if view else 0
+        if not nswin:
+            return False
+        lib.objc_msgSend.restype = None
+        lib.objc_msgSend.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
+        lib.objc_msgSend(nswin, lib.sel_registerName(b"setIgnoresMouseEvents:"),
+                         bool(ignore))
+        return True
+    except Exception:
+        return False
 
 
 class _Pickup(QWidget):
@@ -185,6 +189,8 @@ class OriginalPartnerWindow(QWidget):
         self.bubble = _Bubble()
         self.bubble_until = 0.0
         self.pix = QPixmap()
+        self._rgba = None
+        self._ignoring_mouse = None
         self._press = None
         self._press_pos = None
         self._moved = False
@@ -282,8 +288,42 @@ class OriginalPartnerWindow(QWidget):
         self._say(config.PICKUP_NAME + " +1！")
         self.action_t = 0.6
 
+    # ------------------------------------------------------------ 透明穿透
+    def _alpha_hit(self, gp=None) -> bool:
+        """鼠标下是否有不透明像素（猫身算，透明空白不算）。"""
+        img = self._rgba
+        if img is None:
+            return True
+        if gp is None:
+            gp = QCursor.pos()
+        lx, ly = gp.x() - self.x(), gp.y() - self.y()
+        if lx < 0 or ly < 0 or lx >= self.w or ly >= self.h:
+            return False
+        px = int(round(lx / SCALE))
+        py = int(round(ly / SCALE))
+        for oy in (-2, 0, 2):
+            for ox in (-2, 0, 2):
+                x, y = px + ox, py + oy
+                if 0 <= x < img.width and 0 <= y < img.height:
+                    if img.getpixel((x, y))[3] > 40:
+                        return True
+        return False
+
+    def _apply_ignore_mouse(self, ignore: bool):
+        ignore = bool(ignore)
+        if self._ignoring_mouse == ignore:
+            return
+        if _mac_set_ignores_mouse(self, ignore):
+            self._ignoring_mouse = ignore
+        else:
+            self._ignoring_mouse = None
+
+    def _update_click_through(self):
+        self._apply_ignore_mouse(not self._alpha_hit())
+
     # ------------------------------------------------------------ 交互
     def mousePressEvent(self, ev):
+        self._apply_ignore_mouse(False)
         if ev.button() == Qt.MouseButton.LeftButton:
             self._press = ev.globalPosition().toPoint()
             self._press_pos = self.pos()
@@ -457,6 +497,7 @@ class OriginalPartnerWindow(QWidget):
             self._last_save = now
 
         self._render()
+        self._update_click_through()
 
     def _render(self):
         pose = sprites.Pose(
@@ -478,10 +519,12 @@ class OriginalPartnerWindow(QWidget):
                 for p in self.particles),
         )
         # macOS 用 Qt 原生 alpha 通道，直接取 RGBA（Win 版的 to_display 色键仅给 Win32 用）
+        # v2.8.20：不再调用 setMask(QBitmap)——Qt 6.12/macOS 下会裁掉整个绘制内容；
+        # 空白区域改由 NSWindow.setIgnoresMouseEvents 做逐帧像素命中穿透。
         rgba = sprites._draw_skin(pose, SCALE)
+        self._rgba = rgba
         img = _rgba_to_qimage(rgba)
         self.pix = QPixmap.fromImage(img)
-        self.setMask(_alpha_mask(img))
         self.update()
 
     def paintEvent(self, _ev):

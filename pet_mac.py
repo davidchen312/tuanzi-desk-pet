@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.19"
+APP_VERSION = "2.8.20"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -16045,6 +16045,14 @@ def _selftest_body():
     _v2819_cat = {e[1] for e in pet_extra.FEATURE_CATALOG}
     assert {"原版六伙伴（Win 同款）", "🐑 绵绵羊"} <= _v2819_cat
     print("  v2.8.19 checks: 原版伙伴与绵绵羊一级菜单 + 功能总览直达 OK")
+    assert callable(getattr(_orig_qt, "_mac_set_ignores_mouse", None))
+    assert callable(getattr(_orig_qt.OriginalPartnerWindow, "_alpha_hit", None))
+    if not getattr(sys, "frozen", False):
+        _orig_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                      "orig_partners", "qt_app.py"),
+                         encoding="utf-8").read()
+        assert "self.setMask(" not in _orig_src, "原版伙伴窗口不可再用 setMask(QBitmap)"
+    print("  v2.8.20 checks: 原版伙伴图片透明渲染 + 逐像素点击穿透 OK")
 
 
 def _write_reset_state():

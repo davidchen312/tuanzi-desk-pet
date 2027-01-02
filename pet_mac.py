@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.20"
+APP_VERSION = "2.8.21"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -11356,6 +11356,51 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception as exc:
                 self.core.hint("原版伙伴启动失败：%s" % exc)
 
+        def _exit_all_original_partners(self):
+            """v2.8.21：一键退出全部原版伙伴，不必再开活动监视器结束进程。"""
+            import signal
+            import subprocess
+            pids = set()
+            partners_dir = os.path.join(DATA_DIR, "partners")
+            for _skin, _name, _desc, _appid in pet_extra.ORIGINAL_PARTNER_SKINS:
+                pf = os.path.join(partners_dir, _appid, "pid")
+                if not os.path.isfile(pf):
+                    continue
+                try:
+                    with open(pf, "r", encoding="ascii") as f:
+                        pid = int(f.read().strip())
+                except Exception:
+                    pid = 0
+                if pid > 0 and pid != os.getpid():
+                    pids.add(pid)
+                try:
+                    os.unlink(pf)
+                except OSError:
+                    pass
+            # 兜底：pid 文件被删掉但进程还在的情况（只匹配原版伙伴命令行）
+            try:
+                out = subprocess.check_output(
+                    ["pgrep", "-f", r"orig[-]partner|orig_partners[/.]qt_app"],
+                    text=True, stderr=subprocess.DEVNULL)
+                for _line in out.split():
+                    try:
+                        pid = int(_line)
+                    except ValueError:
+                        continue
+                    if pid > 0 and pid != os.getpid():
+                        pids.add(pid)
+            except Exception:
+                pass
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                except Exception:
+                    pass
+            self.core.hint("原版伙伴都回家啦～" if pids else "桌面上没有原版伙伴哦～")
+            return len(pids)
+
         def _launch_mianmianyang(self):
             """v2.8.18：启动整合进来的绵绵羊（Swift + WebKit 独立桌面伙伴）。"""
             import subprocess
@@ -11965,9 +12010,15 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 _act.triggered.connect(
                     lambda checked=False, s=_skin: self._launch_original_partner(s))
                 om.addAction(_act)
+            act_orig_exit = QAction("🏠 退出全部原版伙伴", om)
+            act_orig_exit.triggered.connect(self._exit_all_original_partners)
+            om.addAction(act_orig_exit)
             act_sheep = QAction("🐑 绵绵羊", m)
             act_sheep.triggered.connect(self._launch_mianmianyang)
             m.addAction(act_sheep)
+            act_orig_exit_top = QAction("🏠 退出全部原版伙伴", m)
+            act_orig_exit_top.triggered.connect(self._exit_all_original_partners)
+            m.addAction(act_orig_exit_top)
 
             _g_txt, _g_en, _g_tip = _lock("games", "房间小游戏")
             game_menu = m.addMenu(_g_txt)
@@ -13554,6 +13605,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                                 lambda: win._launch_mianmianyang(),
                                 tip="启动 macOS 绵绵羊：手机同步、好友串门与芒果玩法")
             _bs.setProperty("noAutoClick", True)
+            _bexit = self._add_btn(page, grid, r, 1, "🏠 退出全部原版伙伴",
+                                   lambda: win._exit_all_original_partners(),
+                                   tip="一键结束所有原版伙伴独立窗口，无需打开活动监视器")
+            _bexit.setProperty("noAutoClick", True)
             r += 1
 
             # ---------- v1.20.1：人格面具伙伴 ----------
@@ -14289,7 +14344,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             _ptxt = [b.text() for b in panel_win._all_buttons()]
             assert "小绿 · 绿色小恐龙" in _ptxt, "原版伙伴未出现在面板"
             assert "🐑 绵绵羊（独立 App）" in _ptxt, "绵绵羊未出现在面板"
-            print("  v2.8.19 panel entries OK: 原版六伙伴 + 绵绵羊")
+            assert "🏠 退出全部原版伙伴" in _ptxt, "退出原版伙伴按钮未出现在面板"
+            print("  v2.8.19/v2.8.21 panel entries OK: 原版六伙伴 + 绵绵羊 + 一键退出")
             triggered = panel_win.click_all(skip=("退出", "关于"))
             panel_win._close()
             print("  menu items triggered:", triggered)
@@ -16053,6 +16109,11 @@ def _selftest_body():
                          encoding="utf-8").read()
         assert "self.setMask(" not in _orig_src, "原版伙伴窗口不可再用 setMask(QBitmap)"
     print("  v2.8.20 checks: 原版伙伴图片透明渲染 + 逐像素点击穿透 OK")
+    if not getattr(sys, "frozen", False):
+        assert "self._hit_timer" in _orig_src and "self._press is not None" in _orig_src
+        assert "def _exit_all_original_partners" in open(
+            os.path.abspath(__file__), encoding="utf-8").read()
+    print("  v2.8.21 checks: 原版伙伴拖动可交互 + 一键退出按钮 OK")
 
 
 def _write_reset_state():

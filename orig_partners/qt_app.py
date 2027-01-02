@@ -194,6 +194,7 @@ class OriginalPartnerWindow(QWidget):
         self._press = None
         self._press_pos = None
         self._moved = False
+        self._menu_open = False
         self._last_tick = time.time()
         self._last_save = time.time()
         self._closing = False
@@ -210,6 +211,10 @@ class OriginalPartnerWindow(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._on_tick)
         self.timer.start(FRAME_MS)
+        # v2.8.21：16ms 高频复查像素命中，鼠标移回猫身立刻恢复可交互
+        self._hit_timer = QTimer(self)
+        self._hit_timer.timeout.connect(self._update_click_through)
+        self._hit_timer.start(16)
 
     # ------------------------------------------------------------ 位置 / pid
     def _place(self):
@@ -301,8 +306,8 @@ class OriginalPartnerWindow(QWidget):
             return False
         px = int(round(lx / SCALE))
         py = int(round(ly / SCALE))
-        for oy in (-2, 0, 2):
-            for ox in (-2, 0, 2):
+        for oy in (-3, 0, 3):
+            for ox in (-3, 0, 3):
                 x, y = px + ox, py + oy
                 if 0 <= x < img.width and 0 <= y < img.height:
                     if img.getpixel((x, y))[3] > 40:
@@ -319,7 +324,18 @@ class OriginalPartnerWindow(QWidget):
             self._ignoring_mouse = None
 
     def _update_click_through(self):
-        self._apply_ignore_mouse(not self._alpha_hit())
+        # v2.8.21：拖动 / 菜单期间绝不切换为忽略鼠标，否则鼠标事件会被
+        # NSWindow 吞掉，表现为「原版伙伴拖不动」。
+        if self._press is not None or self._menu_open:
+            self._apply_ignore_mouse(False)
+            return
+        gp = QCursor.pos()
+        # 鼠标根本不在窗口矩形内时无需穿透：保持 ignore=False，
+        # 这样鼠标从外部移回猫身可以立刻点击/拖动，不必等轮询恢复。
+        if not self.geometry().adjusted(-2, -2, 2, 2).contains(gp):
+            self._apply_ignore_mouse(False)
+            return
+        self._apply_ignore_mouse(not self._alpha_hit(gp))
 
     # ------------------------------------------------------------ 交互
     def mousePressEvent(self, ev):
@@ -335,6 +351,7 @@ class OriginalPartnerWindow(QWidget):
 
     def mouseMoveEvent(self, ev):
         if self._press is not None:
+            self._apply_ignore_mouse(False)
             delta = ev.globalPosition().toPoint() - self._press
             if delta.manhattanLength() > 4:
                 self._moved = True
@@ -403,7 +420,11 @@ class OriginalPartnerWindow(QWidget):
             a = QAction(label, menu)
             a.triggered.connect(fn)
             menu.addAction(a)
-        menu.exec(at)
+        self._menu_open = True
+        try:
+            menu.exec(at)
+        finally:
+            self._menu_open = False
 
     def _toggle_sleep(self):
         if self.state.sleeping:
@@ -497,7 +518,6 @@ class OriginalPartnerWindow(QWidget):
             self._last_save = now
 
         self._render()
-        self._update_click_through()
 
     def _render(self):
         pose = sprites.Pose(
@@ -536,6 +556,7 @@ class OriginalPartnerWindow(QWidget):
             return
         self._closing = True
         self.timer.stop()
+        self._hit_timer.stop()
         self.state.window_x, self.state.window_y = self.x(), self.y()
         self.state.save()
         self._clear_pid()
